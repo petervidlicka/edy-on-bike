@@ -43,6 +43,9 @@ export type GameEvent =
 - Fold the existing `onTrickLanded` into it once nothing else uses it.
 - Ship it as part of whichever of 04 / 05 lands first.
 
+## Next round
+- [Mobile Launch & Growth Build Plan (v1.0)](mobile-launch-plan.md) — Retina/virtual viewport scaling, iOS Web Audio music routing, touch ergonomics, onboarding, missions, shareable multiplayer invites, and store readiness.
+
 ## Parked for later
 - ~~Biomes 3 & 4: Snow and Night.~~ Shipped as Austria and Night Tokyo (`game/environments/`).
 - Other brainstorm ideas not picked this round: swipe gestures, hold-to-jump-higher, best-run ghost, collectibles, power-ups, missions/stickers, photo mode, easy mode, multiplayer emotes and trick-off.

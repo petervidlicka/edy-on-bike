@@ -5,7 +5,7 @@
  * fetched immediately, and only a run that would make the board is asked for a name.
  * Views: summary (default) · form (qualifying / manual save) · leaderboard (on request).
  */
-import { useState, useCallback } from "react";
+import { useState, useCallback, type ReactNode } from "react";
 import { LeaderboardForm } from "./LeaderboardForm";
 import { GameOverHeader } from "./GameOverHeader";
 import { GameOverSummary } from "./GameOverSummary";
@@ -29,6 +29,8 @@ interface GameOverScreenProps {
    * run that can't be ranked (debug course, cheat code): those get no save option.
    */
   runTicket: Promise<string | null> | null;
+  /** What this run did to the missions (compact slots), composed by the screen; shown in the summary and form views. */
+  missionSlots?: ReactNode;
   /** Starts a new run immediately. */
   onRestart: () => void;
   /** Returns to the start screen (bike picker, multiplayer link). */
@@ -46,7 +48,7 @@ const LEADERBOARD_FETCH_GRACE_MS = 1500;
  * <GameOverScreen score={420} bestScore={900} skinName="Racer" runTicket={ticket} onRestart={restart} onHome={home} />
  */
 export function GameOverScreen({
-  score, bestScore, skinName, previousBest, cheatUnlocked, runTicket, onRestart, onHome,
+  score, bestScore, skinName, previousBest, cheatUnlocked, runTicket, missionSlots, onRestart, onHome,
 }: GameOverScreenProps) {
   const board = useGameOverLeaderboard();
   const lockoutActive = useInputLockout(GAME_OVER_LOCKOUT_MS);
@@ -111,6 +113,8 @@ export function GameOverScreen({
             }
           />
         )}
+
+        {view !== "leaderboard" && missionSlots}
 
         {view === "summary" && (
           <GameOverSummary

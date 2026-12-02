@@ -125,7 +125,23 @@ export function useGameEngine(
     const handleResize = () => engine.resize(window.innerWidth, window.innerHeight);
     window.addEventListener("resize", handleResize);
 
+    // Browser zoom already fires "resize", but moving the window to a monitor with another
+    // pixel ratio does not. A "(resolution: Ndppx)" query only matches the current ratio, so it
+    // fires once when the ratio changes and must be re-armed for the new value.
+    let dprQuery: MediaQueryList | null = null;
+    const handleDprChange = () => {
+      engine.resize(window.innerWidth, window.innerHeight);
+      watchDpr();
+    };
+    const watchDpr = () => {
+      dprQuery?.removeEventListener("change", handleDprChange);
+      dprQuery = typeof window.matchMedia === "function" ? window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`) : null;
+      dprQuery?.addEventListener("change", handleDprChange);
+    };
+    watchDpr();
+
     return () => {
+      dprQuery?.removeEventListener("change", handleDprChange);
       engine.destroy();
       engineRef.current = null;
       window.removeEventListener("resize", handleResize);

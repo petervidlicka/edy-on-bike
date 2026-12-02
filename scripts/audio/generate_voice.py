@@ -27,12 +27,19 @@ never the game's files. A manifest there remembers what each line's takes were m
 whose prompt/text, mode, voice, duration and settings haven't changed are skipped on the next run.
 Making new takes moves the old ones into `<set>/previous/<time>/`, out of --install's reach.
 
-Installing copies takes to `public/voice/<set>-<n>.mp3`, numbered after the clips already there
-(`--replace` removes those first): `--install crash ouch/2,oof/1` puts line "ouch" take 2 and
+Installing is all or nothing: picks are validated (and refused when voice.json changed since the
+takes were made, unless `--allow-stale`) and post-processed first, and only then are files, CREDITS.md
+and the manifest touched. It copies takes to `public/voice/<set>-<n>.mp3`, numbered after the clips
+already there (`--replace` removes those first): `--install crash ouch/2,oof/1` puts line "ouch" take 2 and
 line "oof" take 1 in. Each clip is post-processed with ffmpeg (mono, 64 kbps, leading and trailing
 silence trimmed, loudness normalised, as public/voice/README.md describes); without ffmpeg the
 API's MP3 is installed as-is and a warning names the missing step. Then the rows in
 public/voice/CREDITS.md are added and `node scripts/voice-manifest.mjs` is run.
+
+Generating needs set names or `--all` and prints the paid request count and estimated credits first;
+a run estimated above 1,500 credits also needs `--yes`. A bad key, no credits or (speech) an unknown
+voice id stops the whole run. Server errors are retried once (a retry may be billed twice); redirects
+are never followed, so the key cannot be sent to another host.
 
 Uses only the Python standard library. The API key comes from the ELEVENLABS_API_KEY environment
 variable (run through `scripts/with_keys.sh`) and is never written to disk or logged. Sound
@@ -57,7 +64,7 @@ Examples:
     generate_voice.py --list                        # sets, lines, targets and installed clips
     generate_voice.py --audition --dry-run          # what the audition would send
     with_keys.sh python3 scripts/audio/generate_voice.py --audition
-    generate_voice.py --dry-run crash               # what generating the crash set would send
+    generate_voice.py --dry-run crash               # what generating the crash set would send (no key needed)
     with_keys.sh python3 scripts/audio/generate_voice.py big-trick crash --mode speech
     generate_voice.py --install big-trick yeehaa/2,woohoo/1
 """
@@ -88,7 +95,7 @@ CREDITS_FILE = VOICE_DIR / "CREDITS.md"
 TAKES_DIR = REPO_DIR / "scripts" / "audio_sources" / "elevenlabs_voice"
 AUDITION_DIR = TAKES_DIR / "_audition"
 MANIFEST_FILE = TAKES_DIR / "manifest.json"
-API_HOST = os.environ.get("ELEVENLABS_API_URL", "https://api.elevenlabs.io")
+API_HOST = "https://api.elevenlabs.io"
 
 DEFAULT_FORMAT = "mp3_44100_128"  # post-processing shrinks it to 64 kbps; MP3 keeps the no-ffmpeg fallback valid
 FORMAT = re.compile(r"^mp3_\d+_\d+$")
@@ -100,8 +107,13 @@ MAX_SPEECH_TEXT = 200  # a clip is a second long; anything longer is a mistake
 DEFAULT_INFLUENCE = 0.5
 MODES = ("sfx", "speech")
 PLACEHOLDER_PREFIX = "REPLACE_WITH_VOICE_ID"
-RETRY_STATUSES = {429, 500, 502, 503, 504}
+RATE_LIMIT_STATUS = 429  # retried up to MAX_ATTEMPTS times: a rejected request is not billed
+SERVER_ERROR_STATUSES = {500, 502, 503, 504}  # retried once at most: a retry may be billed twice
 MAX_ATTEMPTS = 5
+MAX_SERVER_RETRIES = 1
+FATAL_STATUSES = {401, 402, 403}  # bad key or quota: no later request can succeed
+CONFIRM_ABOVE_CREDITS = 1500  # runs estimated above this need --yes
+MIN_AUDIO_BYTES = 512  # anything smaller is an error body or a silent stub, not a clip
 MAX_WAIT = 120.0
 FOLDER_BUDGET_BYTES = 400 * 1024  # public/voice/README.md: keep the whole folder under about 400 KB
 
@@ -129,6 +141,10 @@ CREDIT_LICENSE = ("ElevenLabs Terms of Service, generated on a paid plan, commer
 
 class ScriptError(Exception):
     """A problem in voice.json, a reply from the API or an install that stops that piece of work."""
+
+
+class FatalApiError(ScriptError):
+    """An API error no further request can get past (bad key, no quota, unknown voice): stops the whole run."""
 
 
 @dataclass(frozen=True)
@@ -394,7 +410,7 @@ def select(config: Config, names: List[str]) -> List[ClipSet]:
 
 
 def request_for(config: Config, line_prompt: str, text: str, mode: str, duration: float,
-                voice: Voice, influence: float) -> Tuple[str, Dict[str, object]]:
+                voice: Voice, influence: float, preview: bool = False) -> Tuple[str, Dict[str, object]]:
     """The API path and JSON body for one take.
 
     @returns (path without the query, body). Raises ScriptError for speech mode without a voice id.
@@ -407,6 +423,13 @@ def request_for(config: Config, line_prompt: str, text: str, mode: str, duration
             "prompt_influence": influence,
             "loop": False,
         }
+    if not voice.has_voice_id and preview:
+        # A dry run shows the request shape; the placeholder is marked so it is never mistaken for an id.
+        path = f"/v1/text-to-speech/<VOICE_ID of '{voice.id}': NOT SET, fill it in voice.json>"
+        body = {"text": text, "model_id": config.speech_model}
+        if config.speech_settings:
+            body["voice_settings"] = dict(config.speech_settings)
+        return path, body
     if not voice.has_voice_id:
         raise ScriptError(f"speech mode needs a voice_id for voice '{voice.id}': fill it in voice.json "
                           "from the ElevenLabs voice library (it is still the placeholder)")
@@ -421,40 +444,73 @@ def fingerprint(path: str, body: Dict[str, object], output_format: str, takes: i
     return hashlib.sha256(json.dumps([path, body, output_format, takes], sort_keys=True).encode()).hexdigest()
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse to follow redirects, so the xi-api-key header can never be forwarded to another host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def looks_like_audio(data: bytes) -> bool:
+    """Whether bytes look like a real MP3: not tiny, and starting with an ID3 tag or an MP3 frame sync.
+
+    Why: an error body or a stub must never be installed as a clip or recorded as a finished take.
+    """
+    if len(data) < MIN_AUDIO_BYTES:
+        return False
+    return data[:3] == b"ID3" or (data[0] == 0xFF and (data[1] & 0xE0) == 0xE0)
+
+
 def generate(path: str, body: Dict[str, object], output_format: str, api_key: str) -> bytes:
-    """Send one request and return the audio bytes, retrying rate limits and server errors."""
+    """Send one request and return the audio bytes.
+
+    Rate limits (429) and connection errors are retried up to MAX_ATTEMPTS times. A server error
+    (5xx) is retried once at most and says so, since a retry may be billed twice. 401/402/403 (and
+    404 for speech, an unknown voice) raise FatalApiError: no later request can succeed.
+    """
     url = f"{API_HOST}{path}?{urllib.parse.urlencode({'output_format': output_format})}"
     data = json.dumps(body).encode()
-    for attempt in range(1, MAX_ATTEMPTS + 1):
+    attempt, server_retries = 0, 0
+    while True:
+        attempt += 1
         request = urllib.request.Request(
             url, data=data, method="POST",
             headers={"Content-Type": "application/json", "xi-api-key": api_key},
         )
+        note = ""
         try:
-            with urllib.request.urlopen(request, timeout=180) as response:
+            with _OPENER.open(request, timeout=180) as response:
                 audio = response.read()
-            if not audio:
-                raise ScriptError("the API sent no audio")
+            if not looks_like_audio(audio):
+                raise ScriptError(f"the API reply is not an MP3 ({len(audio)} bytes)")
             return audio
         except urllib.error.HTTPError as error:
             detail = error.read().decode(errors="replace")[:400]
-            if error.code not in RETRY_STATUSES or attempt == MAX_ATTEMPTS:
-                hint = ""
-                if error.code == 401:
-                    hint = " (is ELEVENLABS_API_KEY valid?)"
-                elif error.code == 404 and "text-to-speech" in path:
-                    hint = " (does the voice_id exist and is it available to this account?)"
-                raise ScriptError(f"HTTP {error.code}: {detail}{hint}") from None
-            retry_after = error.headers.get("Retry-After", "")
-            wait = float(retry_after) if retry_after.isdigit() else 2.0 ** attempt
+            code = error.code
+            if code in FATAL_STATUSES or (code == 404 and "text-to-speech" in path):
+                hint = {401: " (is ELEVENLABS_API_KEY valid?)", 402: " (out of credits or plan limit?)",
+                        403: " (key lacks permission, or plan/quota problem?)",
+                        404: " (does the voice_id exist and is it available to this account?)"}[code]
+                raise FatalApiError(f"HTTP {code}: {detail}{hint}") from None
+            if code == RATE_LIMIT_STATUS and attempt < MAX_ATTEMPTS:
+                retry_after = error.headers.get("Retry-After", "")
+                wait = float(retry_after) if retry_after.isdigit() else 2.0 ** attempt
+            elif code in SERVER_ERROR_STATUSES and server_retries < MAX_SERVER_RETRIES:
+                server_retries += 1
+                wait = 2.0 ** attempt
+                note = " (a retry after a server error may be billed twice)"
+            else:
+                raise ScriptError(f"HTTP {code}: {detail}") from None
         except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
-            if attempt == MAX_ATTEMPTS:
+            if attempt >= MAX_ATTEMPTS:
                 raise ScriptError(f"network error: {getattr(error, 'reason', error)}") from None
             wait = 2.0 ** attempt
         wait = min(wait, MAX_WAIT)
-        print(f"    retrying in {wait:.0f}s (attempt {attempt + 1} of {MAX_ATTEMPTS})", file=sys.stderr)
+        print(f"    retrying in {wait:.0f}s (attempt {attempt + 1}){note}", file=sys.stderr)
         time.sleep(wait)
-    raise AssertionError("unreachable")
 
 
 def write_atomic(path: Path, data: bytes) -> None:
@@ -502,7 +558,10 @@ def clear_takes(line: Line) -> None:
 
 
 def run_generation(config: Config, chosen: List[ClipSet], args: argparse.Namespace) -> int:
-    """Generate (or dry-run) takes for the chosen sets, skipping lines that are up to date."""
+    """Generate (or dry-run) takes for the chosen sets, skipping lines that are up to date.
+
+    Prints the request count and estimated credits before sending anything; a large run needs --yes.
+    """
     manifest = load_manifest()
     todo: List[Tuple[Line, int, str, Dict[str, object], str, str]] = []
     skipped = 0
@@ -511,7 +570,7 @@ def run_generation(config: Config, chosen: List[ClipSet], args: argparse.Namespa
             mode = args.mode or line.mode
             takes = args.takes or line.takes
             path, body = request_for(config, line.prompt, line.text, mode, line.duration,
-                                     config.voice, config.influence[clip_set.name])
+                                     config.voice, config.influence[clip_set.name], preview=args.dry_run)
             stamp = fingerprint(path, body, args.format, takes)
             have_all = all(take_path(line, n).is_file() for n in range(1, takes + 1))
             entry = manifest.get(f"{line.set}/{line.id}", {})
@@ -519,12 +578,13 @@ def run_generation(config: Config, chosen: List[ClipSet], args: argparse.Namespa
                 todo.append((line, takes, path, body, stamp, mode))
             else:
                 skipped += 1
-    print_totals(skipped, [(l.duration, t, m, b) for l, t, _, b, _, m in todo])
+    credits = print_totals(skipped, [(l.duration, t, m, b) for l, t, _, b, _, m in todo])
     if args.dry_run or not todo:
         for line, takes, path, body, _, mode in todo:
             print(f"  {line.set}/{line.id}: {takes}x {mode}: POST {path}?output_format={args.format}")
             print("    " + json.dumps(body, ensure_ascii=False))
         return 0
+    require_confirmation(credits, args)
     api_key = require_key()
     failed = 0
     for index, (line, takes, path, body, stamp, mode) in enumerate(todo, 1):
@@ -536,12 +596,15 @@ def run_generation(config: Config, chosen: List[ClipSet], args: argparse.Namespa
         for number in range(1, takes + 1):
             try:
                 write_atomic(take_path(line, number), generate(path, body, args.format, api_key))
+            except FatalApiError as error:
+                raise ScriptError(f"stopping the run, no later request could succeed: {error}") from None
             except ScriptError as error:
                 ok = False
                 print(f"    take {number} failed: {error}", file=sys.stderr)
             time.sleep(args.delay)
         if ok:
-            manifest[f"{line.set}/{line.id}"] = {"fingerprint": stamp, "mode": mode, "voice": config.voice.id}
+            manifest[f"{line.set}/{line.id}"] = {"fingerprint": stamp, "mode": mode, "voice": config.voice.id,
+                                                  "format": args.format, "takes": str(takes)}
             save_manifest(manifest)
         else:
             failed += 1
@@ -550,14 +613,26 @@ def run_generation(config: Config, chosen: List[ClipSet], args: argparse.Namespa
     return 1 if failed else 0
 
 
-def print_totals(skipped: int, work: List[Tuple[float, int, str, Dict[str, object]]]) -> None:
-    """Say how many lines are up to date and what the rest will cost, roughly."""
+def print_totals(skipped: int, work: List[Tuple[float, int, str, Dict[str, object]]]) -> float:
+    """Say how many lines are up to date and what the rest will cost, roughly.
+
+    @returns the estimated credits, for the confirmation check.
+    """
     sfx_seconds = sum(d * t for d, t, m, _ in work if m == "sfx")
     chars = sum(len(str(b["text"])) * t for _, t, m, b in work if m == "speech")
     credits = sfx_seconds * CREDITS_PER_SECOND + chars * CREDITS_PER_CHAR
-    print(f"{skipped} line(s) up to date, {len(work)} to generate: {sum(t for _, t, _, _ in work)} takes "
+    requests = sum(t for _, t, _, _ in work)
+    print(f"{skipped} line(s) up to date, {len(work)} to generate: {requests} paid request(s) "
           f"({sfx_seconds:.1f} s of sound effects, {chars} characters of speech), "
           f"about {credits:,.0f} credits (estimate)")
+    return credits
+
+
+def require_confirmation(credits: float, args: argparse.Namespace) -> None:
+    """Stop a run estimated above CONFIRM_ABOVE_CREDITS unless --yes was given."""
+    if credits > CONFIRM_ABOVE_CREDITS and not args.yes:
+        raise ScriptError(f"this run is estimated at {credits:,.0f} credits, above {CONFIRM_ABOVE_CREDITS:,}; "
+                          "check with --dry-run, then add --yes to go ahead (or name fewer sets)")
 
 
 def require_key() -> str:
@@ -573,7 +648,9 @@ def run_audition(config: Config, args: argparse.Namespace) -> int:
 
     Why: the character's voice is undecided; hearing the voices on identical lines is the fastest
     way to choose. Sound-effects mode uses each voice's description; speech mode (--mode speech)
-    needs its voice_id and skips voices that still have the placeholder.
+    needs its voice_id and skips voices that still have the placeholder (a dry run previews them).
+    Each clip is fingerprinted like a set's lines, so editing a voice description or an audition
+    line makes the next run regenerate it.
     """
     mode = args.mode or "sfx"
     takes = args.takes or 1
@@ -583,31 +660,43 @@ def run_audition(config: Config, args: argparse.Namespace) -> int:
         if unknown:
             raise ScriptError(f"no voice called {', '.join(unknown)}; known: {', '.join(config.voices)}")
         voices = [config.voices[v] for v in args.voices]
-    jobs: List[Tuple[Path, str, Dict[str, object], Voice]] = []
+    manifest = load_manifest()
+    jobs: List[Tuple[Path, str, Dict[str, object], str, str]] = []
     work: List[Tuple[float, int, str, Dict[str, object]]] = []
+    skipped = 0
     for voice in voices:
-        if mode == "speech" and not voice.has_voice_id:
+        if mode == "speech" and not voice.has_voice_id and not args.dry_run:
             print(f"  skipping {voice.id}: no speech voice_id yet (placeholder in voice.json)")
             continue
         for item in config.audition_lines:
-            path, body = request_for(config, item["prompt"], item["text"], mode, 1.5, voice, DEFAULT_INFLUENCE)
+            path, body = request_for(config, item["prompt"], item["text"], mode, 1.5, voice,
+                                     DEFAULT_INFLUENCE, preview=args.dry_run)
+            stamp = fingerprint(path, body, args.format, 1)
             for number in range(1, takes + 1):
                 target = AUDITION_DIR / voice.id / f"{item['id']}_{mode}_take_{number:02d}.mp3"
-                if args.force or not target.is_file():
-                    jobs.append((target, path, body, voice))
+                key = f"_audition/{voice.id}/{target.stem}"
+                if args.force or not target.is_file() or manifest.get(key, {}).get("fingerprint") != stamp:
+                    jobs.append((target, path, body, key, stamp))
                     work.append((1.5, 1, mode, body))
-    print_totals(0, work)
+                else:
+                    skipped += 1
+    credits = print_totals(skipped, work)
     if args.dry_run or not jobs:
-        for target, path, body, voice in jobs:
-            print(f"  {voice.id}: POST {path}?output_format={args.format} -> {target.relative_to(REPO_DIR)}")
+        for target, path, body, _, _ in jobs:
+            print(f"  POST {path}?output_format={args.format} -> {target.relative_to(REPO_DIR)}")
             print("    " + json.dumps(body, ensure_ascii=False))
         return 0
+    require_confirmation(credits, args)
     api_key = require_key()
     failed = 0
-    for index, (target, path, body, voice) in enumerate(jobs, 1):
+    for index, (target, path, body, key, stamp) in enumerate(jobs, 1):
         print(f"  [{index}/{len(jobs)}] {target.relative_to(REPO_DIR)}", flush=True)
         try:
             write_atomic(target, generate(path, body, args.format, api_key))
+            manifest[key] = {"fingerprint": stamp, "mode": mode}
+            save_manifest(manifest)
+        except FatalApiError as error:
+            raise ScriptError(f"stopping the run, no later request could succeed: {error}") from None
         except ScriptError as error:
             failed += 1
             print(f"    failed: {error}", file=sys.stderr)
@@ -627,89 +716,62 @@ def process_clip(source: bytes) -> Tuple[bytes, Optional[str]]:
     with tempfile.TemporaryDirectory() as folder:
         src, out = Path(folder) / "in.mp3", Path(folder) / "out.mp3"
         src.write_bytes(source)
-        result = subprocess.run(
-            [ffmpeg, "-y", "-loglevel", "error", "-i", str(src), "-af", FFMPEG_FILTER,
-             "-ac", "1", "-ar", "44100", "-b:a", "64k", str(out)],
-            capture_output=True, text=True)
+        try:
+            result = subprocess.run(
+                [ffmpeg, "-y", "-loglevel", "error", "-i", str(src), "-af", FFMPEG_FILTER,
+                 "-ac", "1", "-ar", "44100", "-b:a", "64k", str(out)],
+                capture_output=True, text=True, timeout=120)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise ScriptError(f"ffmpeg could not run: {error}") from None
         if result.returncode != 0 or not out.is_file() or out.stat().st_size == 0:
             raise ScriptError(f"ffmpeg failed: {result.stderr.strip()[:300] or 'no output (the clip may be silent)'}")
         return out.read_bytes(), None
 
 
 def parse_picks(clip_set: ClipSet, picks: str) -> List[Tuple[Line, int]]:
-    """Turn "ouch/2,oof/1" into (line, take number) pairs, naming every problem."""
+    """Turn "ouch/2,oof/1" into (line, take number) pairs, naming every problem.
+
+    Rejects a pick listed twice: it would install the same take under two names.
+    """
     lines = {line.id: line for line in clip_set.lines}
     result: List[Tuple[Line, int]] = []
+    seen: set = set()
     for token in picks.split(","):
         name, _, number = token.strip().partition("/")
         if name not in lines or not number.isdecimal() or int(number) < 1:
             raise ScriptError(f"picks look like line/take,line/take (such as {clip_set.lines[0].id}/2); "
                               f"got {token!r}; lines of {clip_set.name}: {', '.join(lines)}")
+        if (name, int(number)) in seen:
+            raise ScriptError(f"{name}/{int(number)} is picked twice; each pick becomes its own clip")
+        seen.add((name, int(number)))
         result.append((lines[name], int(number)))
     return result
 
 
-def install(config: Config, clip_set: ClipSet, picks: str, replace: bool) -> None:
-    """Copy the chosen takes to `public/voice/<set>-<n>.mp3`, post-process them, record credits.
-
-    Refuses a line whose last run didn't finish or whose settings changed since, so a take left
-    from an older prompt is never installed by mistake.
-    """
-    manifest = load_manifest()
-    chosen = parse_picks(clip_set, picks)
-    voices_used: Dict[str, str] = {}
-    sources: List[Tuple[Line, Path]] = []
-    for line, number in chosen:
-        entry = manifest.get(f"{line.set}/{line.id}")
-        if not entry:
-            raise ScriptError(f"{line.set}/{line.id} has no complete set of takes from its current settings; generate it again first")
-        voices_used[f"{line.set}/{line.id}"] = entry.get("voice", "?")
-        source = take_path(line, number)
-        if not source.is_file():
-            raise ScriptError(f"no such take: {source.relative_to(REPO_DIR)}")
-        sources.append((line, source))
-    pattern = re.compile(rf"^{re.escape(clip_set.name)}-(\d+)\.mp3$")
-    existing = sorted(p for p in VOICE_DIR.glob(f"{clip_set.name}-*.mp3") if pattern.match(p.name))
-    removed = [p.name for p in existing] if replace else []
-    if replace:
-        for path in existing:
-            path.unlink()
-        start = 1
-    else:
-        start = max([int(pattern.match(p.name).group(1)) for p in existing], default=0) + 1  # type: ignore[union-attr]
-    installed: List[Tuple[str, Line, str]] = []
-    warning: Optional[str] = None
-    for offset, (line, source) in enumerate(sources):
-        name = f"{clip_set.name}-{start + offset}.mp3"
-        audio, warning = process_clip(source.read_bytes())
-        write_atomic(VOICE_DIR / name, audio)
-        mode = manifest[f"{line.set}/{line.id}"].get("mode", "?")
-        installed.append((name, line, f"{mode}, voice {voices_used[f'{line.set}/{line.id}']}"))
-        print(f"  {source.relative_to(REPO_DIR)} -> public/voice/{name} ({len(audio) / 1024:.1f} KB)")
-    if warning:
-        print(f"WARNING: {warning}. Install it with `brew install ffmpeg` and re-run with --replace.", file=sys.stderr)
-    total = result_total_bytes()
-    if total > FOLDER_BUDGET_BYTES:
-        print(f"WARNING: public/voice/ is {total / 1024:.0f} KB, over the ~400 KB budget.", file=sys.stderr)
-    if len(existing) - len(removed) + len(installed) != clip_set.target:
-        print(f"Note: {clip_set.name} now has {len(existing) - len(removed) + len(installed)} clip(s); target is {clip_set.target}.")
-    update_credits(installed, removed)
-    node = shutil.which("node")
-    if node:
-        subprocess.run([node, str(REPO_DIR / "scripts" / "voice-manifest.mjs")], cwd=str(REPO_DIR), check=False)
-    else:
-        print("WARNING: node not found; run `npm run voice:manifest` yourself.", file=sys.stderr)
+def current_fingerprint(config: Config, line: Line, entry: Dict[str, str]) -> Optional[str]:
+    """The fingerprint the line's takes would have if made now, from the mode, voice, format and take
+    count recorded when they were made. None when that cannot be worked out (old or damaged manifest)."""
+    voice = config.voices.get(entry.get("voice", ""))
+    if voice is None or not entry.get("format") or not str(entry.get("takes", "")).isdecimal():
+        return None
+    try:
+        path, body = request_for(config, line.prompt, line.text, entry.get("mode", ""), line.duration,
+                                 voice, config.influence[line.set])
+    except ScriptError:
+        return None
+    return fingerprint(path, body, entry["format"], int(entry["takes"]))
 
 
-def result_total_bytes() -> int:
-    """Total size of the clips in public/voice/, for the folder budget warning."""
-    return sum(p.stat().st_size for p in VOICE_DIR.glob("*.mp3"))
+def credit_cell(text: str) -> str:
+    """Make text safe inside a Markdown table cell: no pipes, no line breaks."""
+    return " ".join(text.replace("|", "\\|").split())
 
 
-def update_credits(installed: List[Tuple[str, Line, str]], removed: List[str]) -> None:
-    """Add (or update) one CREDITS.md row per installed clip and drop rows of removed clips.
+def build_credits(installed: List[Tuple[str, Line, str]], removed: List[str]) -> str:
+    """The new CREDITS.md text: a row per installed clip, rows of removed clips dropped.
 
-    The template's example rows are removed along with their note once real rows exist.
+    The template's example rows are removed along with their note once real rows exist. Computed in
+    memory so a problem is found before any file is written.
     """
     lines = CREDITS_FILE.read_text(encoding="utf-8").splitlines()
     gone = {f"| `{name}` |" for name in removed} | {f"| `{name}` |" for name, _, _ in installed}
@@ -717,12 +779,101 @@ def update_credits(installed: List[Tuple[str, Line, str]], removed: List[str]) -
             and not any(l.startswith(prefix) for prefix in gone)]
     while kept and kept[-1] == "":
         kept.pop()
-    rows = [f'| `{name}` | "{line.text}" | ElevenLabs, generated for this game ({how}) | ElevenLabs (generated) | {CREDIT_LICENSE} |'
-            for name, line, how in installed]
+    rows = [f'| `{name}` | "{credit_cell(line.text)}" | ElevenLabs, generated for this game ({credit_cell(how)}) '
+            f'| ElevenLabs (generated) | {CREDIT_LICENSE} |' for name, line, how in installed]
     last_table = max((i for i, l in enumerate(kept) if l.startswith("|")), default=len(kept) - 1)
     kept[last_table + 1:last_table + 1] = rows
-    CREDITS_FILE.write_text("\n".join(kept) + "\n", encoding="utf-8")
-    print(f"  updated {CREDITS_FILE.relative_to(REPO_DIR)} ({len(rows)} row(s))")
+    return "\n".join(kept) + "\n"
+
+
+def install(config: Config, clip_set: ClipSet, picks: str, replace: bool, allow_stale: bool) -> None:
+    """Install the chosen takes as `public/voice/<set>-<n>.mp3`, all or nothing.
+
+    Every pick is validated (manifest entry, unchanged settings, a real MP3) and post-processed in
+    memory first. Only when all succeeded are the replaced clips deleted, the new ones written,
+    CREDITS.md updated and the manifest regenerated, so a failure never leaves a half-installed
+    set or a CREDITS row quoting text the clip was not made from.
+
+    Refuses a line whose takes are missing from the manifest or were made from settings that
+    differ from the current voice.json (`allow_stale` overrides, for text you know is unchanged
+    in substance).
+    """
+    if not CREDITS_FILE.is_file():
+        raise ScriptError(f"{CREDITS_FILE.relative_to(REPO_DIR)} is missing; nothing was installed")
+    manifest = load_manifest()
+    chosen = parse_picks(clip_set, picks)
+    prepared: List[Tuple[Line, str, bytes]] = []  # line, how it was made, processed MP3
+    warning: Optional[str] = None
+    for line, number in chosen:
+        entry = manifest.get(f"{line.set}/{line.id}")
+        if not entry:
+            raise ScriptError(f"{line.set}/{line.id} has no complete set of takes; generate it first")
+        if current_fingerprint(config, line, entry) != entry.get("fingerprint") and not allow_stale:
+            raise ScriptError(f"{line.set}/{line.id}: voice.json (text, prompt, voice, duration or settings) changed "
+                              "since these takes were made, or the manifest is from an older version. Regenerate "
+                              "the line with --force, or pass --allow-stale to install them anyway "
+                              "(CREDITS.md will quote the current text)")
+        source = take_path(line, number)
+        if not source.is_file():
+            raise ScriptError(f"no such take: {source.relative_to(REPO_DIR)}")
+        raw = source.read_bytes()
+        if not looks_like_audio(raw):
+            raise ScriptError(f"{source.relative_to(REPO_DIR)} does not look like an MP3 ({len(raw)} bytes); generate it again")
+        audio, warning = process_clip(raw)
+        prepared.append((line, f"{entry.get('mode', '?')}, voice {entry.get('voice', '?')}", audio))
+
+    pattern = re.compile(rf"^{re.escape(clip_set.name)}-(\d+)\.mp3$")
+    existing = sorted(p for p in VOICE_DIR.glob(f"{clip_set.name}-*.mp3") if pattern.match(p.name))
+    start = 1 if replace else max([int(pattern.match(p.name).group(1)) for p in existing], default=0) + 1  # type: ignore[union-attr]
+    removed = [p.name for p in existing] if replace else []
+    installed = [(f"{clip_set.name}-{start + i}.mp3", line, how) for i, (line, how, _) in enumerate(prepared)]
+    credits_text = build_credits(installed, removed)
+
+    # Stage next to the final names, then swap in: the only steps that can fail now are file writes.
+    staged: List[Tuple[Path, Path]] = []
+    try:
+        for (name, _, _), (_, _, audio) in zip(installed, prepared):
+            tmp = VOICE_DIR / (name + ".tmp")
+            tmp.write_bytes(audio)
+            staged.append((tmp, VOICE_DIR / name))
+    except OSError as error:
+        for tmp in [VOICE_DIR / (n + ".tmp") for n, _, _ in installed]:
+            tmp.unlink(missing_ok=True)
+        raise ScriptError(f"could not write the clips ({error}); nothing was installed") from None
+    if replace:
+        for path in existing:
+            path.unlink()
+    for tmp, final in staged:
+        tmp.replace(final)
+    write_atomic(CREDITS_FILE, credits_text.encode("utf-8"))
+    for name, line, how in installed:
+        print(f"  {take_label(line)} -> public/voice/{name} ({(VOICE_DIR / name).stat().st_size / 1024:.1f} KB)")
+    print(f"  updated {CREDITS_FILE.relative_to(REPO_DIR)} ({len(installed)} row(s))")
+    if warning:
+        print(f"WARNING: {warning}. Install it with `brew install ffmpeg` and re-run with --replace.", file=sys.stderr)
+    total = sum(p.stat().st_size for p in VOICE_DIR.glob("*.mp3"))
+    if total > FOLDER_BUDGET_BYTES:
+        print(f"WARNING: public/voice/ is {total / 1024:.0f} KB, over the ~400 KB budget.", file=sys.stderr)
+    count = len(existing) - len(removed) + len(installed)
+    if count != clip_set.target:
+        print(f"Note: {clip_set.name} now has {count} clip(s); target is {clip_set.target}.")
+    regenerate_manifest()
+
+
+def take_label(line: Line) -> str:
+    """A short "set/line" label for progress messages."""
+    return f"{line.set}/{line.id}"
+
+
+def regenerate_manifest() -> None:
+    """Run `node scripts/voice-manifest.mjs`; a failure is an error, since the game would not load the clips."""
+    node = shutil.which("node")
+    if not node:
+        raise ScriptError("the clips are installed but node was not found: run `npm run voice:manifest` yourself")
+    result = subprocess.run([node, str(REPO_DIR / "scripts" / "voice-manifest.mjs")], cwd=str(REPO_DIR), check=False)
+    if result.returncode != 0:
+        raise ScriptError(f"the clips are installed but voice-manifest.mjs failed (exit {result.returncode}): "
+                          "run `npm run voice:manifest` and fix what it reports")
 
 
 def list_sets(config: Config) -> None:
@@ -740,29 +891,57 @@ def list_sets(config: Config) -> None:
 def main() -> int:
     """Parse arguments, then check voice.json, list, audition, install or generate."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("sets", nargs="*", help="clip set names from voice.json; none means every set")
+    parser.add_argument("sets", nargs="*", help="clip set names from voice.json (or use --all)")
     parser.add_argument("--check", action="store_true", help="validate voice.json and stop; sends nothing")
     parser.add_argument("--list", action="store_true", help="print the voices, sets, lines and installed clip counts")
     parser.add_argument("--dry-run", action="store_true", help="print the requests that would be sent and their cost, send nothing")
+    parser.add_argument("--all", action="store_true", help="generate every set (135 paid requests at the default takes: check --dry-run first)")
+    parser.add_argument("--yes", action="store_true", help=f"confirm a run estimated above {CONFIRM_ABOVE_CREDITS:,} credits")
+    parser.add_argument("--allow-stale", action="store_true", help="with --install: accept takes made from settings that have since changed")
     parser.add_argument("--audition", action="store_true", help="make the audition lines with every candidate voice")
     parser.add_argument("--voices", nargs="+", metavar="VOICE", help="with --audition: only these voices")
     parser.add_argument("--mode", choices=MODES, help="override the generation mode (default: per set in voice.json; audition: sfx)")
     parser.add_argument("--force", action="store_true", help="regenerate even if unchanged")
     parser.add_argument("--takes", type=int, help="takes per line, overriding voice.json")
-    parser.add_argument("--format", default=DEFAULT_FORMAT, help=f"API output format, an mp3_* one (default {DEFAULT_FORMAT})")
-    parser.add_argument("--delay", type=float, default=1.0, help="seconds between requests (default 1)")
+    parser.add_argument("--format", default=None, help=f"API output format, an mp3_* one (default {DEFAULT_FORMAT})")
+    parser.add_argument("--delay", type=float, default=None, help="seconds between requests (default 1)")
     parser.add_argument("--install", nargs=2, metavar=("SET", "PICKS"),
                         help="install takes as public/voice/<set>-<n>.mp3, such as: --install crash ouch/2,oof/1")
     parser.add_argument("--replace", action="store_true", help="with --install: remove the set's existing clips first")
     args = parser.parse_args()
-    if not FORMAT.match(args.format):
+    if args.format is not None and not FORMAT.match(args.format):
         parser.error("--format must be an mp3 format such as mp3_44100_128 (installed clips are MP3 files)")
     if args.takes is not None and args.takes < 1:
         parser.error("--takes must be 1 or more")
-    if args.install and (args.sets or args.dry_run or args.force or args.takes or args.audition):
-        parser.error("--install takes only a set and its picks")
+    actions = [name for name, on in (("--check", args.check), ("--list", args.list), ("--install", bool(args.install)),
+                                     ("--audition", args.audition)) if on]
+    if len(actions) > 1:
+        parser.error(f"{' and '.join(actions)} cannot be combined")
+    if args.install:
+        extras = [name for name, on in (("set names", bool(args.sets)), ("--all", args.all), ("--dry-run", args.dry_run),
+                                        ("--force", args.force), ("--takes", args.takes is not None),
+                                        ("--mode", args.mode is not None), ("--delay", args.delay is not None),
+                                        ("--format", args.format is not None), ("--voices", bool(args.voices)),
+                                        ("--yes", args.yes)) if on]
+        if extras:
+            parser.error(f"--install takes only a set, its picks, --replace and --allow-stale (not {', '.join(extras)})")
     if args.replace and not args.install:
         parser.error("--replace only applies to --install")
+    if args.allow_stale and not args.install:
+        parser.error("--allow-stale only applies to --install")
+    if args.voices and not args.audition:
+        parser.error("--voices only applies to --audition")
+    if args.audition and (args.sets or args.all):
+        parser.error("--audition makes the audition lines; it takes no set names or --all")
+    if args.all and args.sets:
+        parser.error("give set names or --all, not both")
+    generating = not (args.check or args.list or args.install or args.audition)
+    if generating and not args.sets and not args.all:
+        parser.print_usage(sys.stderr)
+        print("name the clip sets to generate (see --list), or pass --all. Nothing was sent.", file=sys.stderr)
+        return 2
+    args.format = args.format or DEFAULT_FORMAT
+    args.delay = 1.0 if args.delay is None else args.delay
 
     try:
         config, warnings = load_config(VOICE_FILE)
@@ -781,12 +960,12 @@ def main() -> int:
             list_sets(config)
             return 0
         if args.install:
-            install(config, select(config, [args.install[0]])[0], args.install[1], args.replace)
+            install(config, select(config, [args.install[0]])[0], args.install[1], args.replace, args.allow_stale)
             print("Installed. Listen in the game, then commit public/voice/ (clips, CREDITS.md, manifest.json).")
             return 0
         if args.audition:
             return run_audition(config, args)
-        return run_generation(config, select(config, args.sets), args)
+        return run_generation(config, select(config, [] if args.all else args.sets), args)
     except ScriptError as error:
         print(error, file=sys.stderr)
         return 1

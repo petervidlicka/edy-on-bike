@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildInviteUrl, parseRoomFromSearch, toRoomCodeInput } from "./inviteLink";
+import { buildInviteUrl, parseRoomFromSearch, toRoomCodeInput, urlWithoutRoom } from "./inviteLink";
 
 describe("buildInviteUrl", () => {
   it("builds the public multiplayer link", () => {
@@ -30,6 +30,14 @@ describe("parseRoomFromSearch", () => {
     expect(parseRoomFromSearch("?room=K0IM")).toBeNull(); // look-alike characters
     expect(parseRoomFromSearch("?room=K7%26M")).toBeNull();
     expect(parseRoomFromSearch("?room=../../x")).toBeNull();
+  });
+});
+
+describe("urlWithoutRoom", () => {
+  it("drops only the room parameter", () => {
+    expect(urlWithoutRoom("/multiplayer", "?room=K7XM", "")).toBe("/multiplayer");
+    expect(urlWithoutRoom("/multiplayer", "?a=1&room=K7XM&b=2", "#x")).toBe("/multiplayer?a=1&b=2#x");
+    expect(urlWithoutRoom("/multiplayer", "", "")).toBe("/multiplayer");
   });
 });
 

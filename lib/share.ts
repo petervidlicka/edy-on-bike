@@ -16,7 +16,8 @@ export interface SharePayload {
 /**
  * What happened, so the UI can say so: "shared" (a share sheet completed), "copied"
  * (fell back to the clipboard), "cancelled" (the user dismissed the sheet; not an error),
- * "failed" (nothing worked).
+ * "failed" (nothing worked). A share attempted while another sheet is open is also
+ * "cancelled": it is a no-op, not a reason to fall back to the clipboard.
  */
 export type ShareResult = "shared" | "copied" | "cancelled" | "failed";
 
@@ -31,9 +32,20 @@ export interface ShareEnv {
   copyText?: (text: string) => Promise<void>;
 }
 
-/** The Web Share API and the share plugin both signal a dismissed sheet this way. */
-function isCancel(error: unknown): boolean {
-  return error instanceof Error && (error.name === "AbortError" || /cancel/i.test(error.message));
+/** Exact messages @capacitor/share 8.0.3 rejects with on iOS and Android (real failures say "Error sharing item"). */
+const NATIVE_CANCELLED = "Share canceled";
+const NATIVE_IN_PROGRESS = "Can't share while sharing is in progress";
+
+/**
+ * Whether a rejection means "nothing to report": the user dismissed the sheet, or a sheet
+ * is already open (a double tap). The second case is reported as cancelled too, so it
+ * doesn't fall back to the clipboard and flash "Link copied" over the first sheet.
+ * Web: AbortError (dismissed) / InvalidStateError (already sharing). Native: exact messages.
+ */
+function isSilentDismissal(error: unknown, native: boolean): boolean {
+  if (!(error instanceof Error)) return false;
+  if (native) return error.message === NATIVE_CANCELLED || error.message === NATIVE_IN_PROGRESS;
+  return error.name === "AbortError" || error.name === "InvalidStateError";
 }
 
 /** What to put on the clipboard when sharing isn't available: the link, else the text. */
@@ -48,13 +60,14 @@ function clipboardText(payload: SharePayload): string | null {
  * @returns How it ended; never throws.
  */
 export async function shareWith(payload: SharePayload, env: ShareEnv): Promise<ShareResult> {
-  const sheet = env.isNative() ? env.nativeShare : env.webShare;
+  const native = env.isNative();
+  const sheet = native ? env.nativeShare : env.webShare;
   if (sheet) {
     try {
       await sheet(payload);
       return "shared";
     } catch (error) {
-      if (isCancel(error)) return "cancelled";
+      if (isSilentDismissal(error, native)) return "cancelled";
       console.warn("[share] Share sheet failed, trying the clipboard", error);
     }
   }

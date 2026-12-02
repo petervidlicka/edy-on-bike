@@ -40,6 +40,22 @@ export function buildInviteUrl(code: string): string {
 }
 
 /**
+ * The address-bar URL with the invite parameter removed and everything else kept, so a
+ * used invite can't pre-fill a dead code on the next mount.
+ * @param pathname - `location.pathname`.
+ * @param search - `location.search`.
+ * @param hash - `location.hash`.
+ * @returns The relative URL to put in the address bar.
+ * @example urlWithoutRoom("/multiplayer", "?room=K7XM&a=1", "") // "/multiplayer?a=1"
+ */
+export function urlWithoutRoom(pathname: string, search: string, hash: string): string {
+  const params = new URLSearchParams(search);
+  params.delete(ROOM_QUERY_PARAM);
+  const rest = params.toString();
+  return `${pathname}${rest ? `?${rest}` : ""}${hash}`;
+}
+
+/**
  * Reads the room code from a query string. Case and surrounding spaces are forgiven;
  * anything that still isn't a valid friend code yields null.
  * @param search - `location.search`, with or without the leading "?".

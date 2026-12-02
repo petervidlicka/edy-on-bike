@@ -43,7 +43,7 @@ describe("shareWith", () => {
   });
 
   it("treats a dismissed sheet as cancelled, without falling back", async () => {
-    const abort = Object.assign(new Error("Share canceled"), { name: "AbortError" });
+    const abort = Object.assign(new Error("anything"), { name: "AbortError" });
     const e = env({ webShare: vi.fn().mockRejectedValue(abort) });
     expect(await shareWith(payload, e)).toBe("cancelled");
     expect(e.copyText).not.toHaveBeenCalled();
@@ -52,6 +52,30 @@ describe("shareWith", () => {
   it("treats the native plugin's cancel message as cancelled", async () => {
     const e = env({ isNative: () => true, nativeShare: vi.fn().mockRejectedValue(new Error("Share canceled")) });
     expect(await shareWith(payload, e)).toBe("cancelled");
+  });
+
+  it("falls back to the clipboard on a real native failure", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const e = env({ isNative: () => true, nativeShare: vi.fn().mockRejectedValue(new Error("Error sharing item")) });
+    expect(await shareWith(payload, e)).toBe("copied");
+  });
+
+  it("does not treat a message that merely contains 'cancel' as a cancel", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const native = env({ isNative: () => true, nativeShare: vi.fn().mockRejectedValue(new Error("Could not cancel the thing")) });
+    expect(await shareWith(payload, native)).toBe("copied");
+    const web = env({ webShare: vi.fn().mockRejectedValue(new Error("Share canceled")) });
+    expect(await shareWith(payload, web)).toBe("copied");
+  });
+
+  it("treats a share already in progress as a no-op, not a clipboard fallback", async () => {
+    const busy = Object.assign(new Error("busy"), { name: "InvalidStateError" });
+    const web = env({ webShare: vi.fn().mockRejectedValue(busy) });
+    expect(await shareWith(payload, web)).toBe("cancelled");
+    expect(web.copyText).not.toHaveBeenCalled();
+    const native = env({ isNative: () => true, nativeShare: vi.fn().mockRejectedValue(new Error("Can't share while sharing is in progress")) });
+    expect(await shareWith(payload, native)).toBe("cancelled");
+    expect(native.copyText).not.toHaveBeenCalled();
   });
 
   it("falls back to the clipboard when the sheet fails", async () => {

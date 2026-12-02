@@ -94,6 +94,8 @@ export function MultiplayerLobby({
 
   const canStart = !!name.trim() && !connecting;
   const canJoin = canStart && isFriendRoomCode(joinCode);
+  // Arrived through an invite link and the field still holds a valid code: Join is the one next step
+  const inviteActive = !!initialJoinCode && isFriendRoomCode(joinCode);
 
   // Same guards as the buttons' disabled state, so Enter can't send a second request mid-connect
   const handleQuickPlay = useCallback(() => {
@@ -144,7 +146,7 @@ export function MultiplayerLobby({
   }, [inviteStatus]);
 
   const handleShareInvite = useCallback(() => {
-    if (!roomCode) return;
+    if (!roomCode || !isFriendRoomCode(roomCode)) return;
     share({ title: "Race me in Edy on Bike", text: "Join my race room in Edy on Bike!", url: buildInviteUrl(roomCode) }).then((result) => {
       // A dismissed share sheet isn't worth a message
       if (result !== "cancelled") setInviteStatus(result);
@@ -182,10 +184,12 @@ export function MultiplayerLobby({
                   <CopyIcon />
                   {copyStatus === "copied" ? "Copied" : copyStatus === "failed" ? "Can't copy" : "Copy code"}
                 </GlassButton>
-                <GlassButton variant="quiet" onClick={handleShareInvite} style={{ alignSelf: "flex-start", padding: "0 4px" }}>
-                  <ShareIcon />
-                  {inviteStatus === "shared" ? "Shared" : inviteStatus === "copied" ? "Link copied" : inviteStatus === "failed" ? "Can't share" : "Share invite link"}
-                </GlassButton>
+                {isFriendRoomCode(roomCode) && (
+                  <GlassButton variant="quiet" onClick={handleShareInvite} style={{ alignSelf: "flex-start", padding: "0 4px" }}>
+                    <ShareIcon />
+                    {inviteStatus === "shared" ? "Shared" : inviteStatus === "copied" ? "Link copied" : inviteStatus === "failed" ? "Can't share" : "Share invite link"}
+                  </GlassButton>
+                )}
               </div>
             )}
             <p style={{ ...text.body, fontSize: "0.875rem" }}>
@@ -276,7 +280,7 @@ export function MultiplayerLobby({
           </div>
           <div style={{ ...fieldStyle, flex: "1 1 140px" }}>
             <span style={text.label}>Race anyone</span>
-            <GlassButton variant="primary" onClick={handleQuickPlay} disabled={!canStart}>
+            <GlassButton variant={inviteActive ? "secondary" : "primary"} onClick={handleQuickPlay} disabled={!canStart}>
               Quick play
             </GlassButton>
           </div>
@@ -313,12 +317,16 @@ export function MultiplayerLobby({
                   textAlign: "center",
                 }}
               />
-              <GlassButton variant={typedJoinCode === null && canJoin ? "primary" : "secondary"} onClick={handleJoin} disabled={!canJoin} style={{ padding: "0 18px" }}>
+              <GlassButton variant={inviteActive ? "primary" : "secondary"} onClick={handleJoin} disabled={!canJoin} style={{ padding: "0 18px" }}>
                 Join
               </GlassButton>
             </div>
           </div>
         </div>
+
+        {inviteActive && !name.trim() && (
+          <p style={{ ...text.body, fontSize: "0.875rem", color: color.muted }}>Enter your name to join {joinCode}</p>
+        )}
 
         {connecting && <p style={{ ...text.body, fontSize: "0.875rem", color: color.muted }}>Connecting…</p>}
 

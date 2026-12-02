@@ -94,6 +94,14 @@ STYLE = "Instrumental only, no vocals, no spoken words."
 DUBAI_TWIST = "with subtle Middle Eastern Phrygian melodic turns and crisp synthesized darbuka percussion accents"
 SHARED_THREAD = "subtle modern 16-bit arcade synth lead textures and punchy electronic drums"
 
+# Extra flavour for the "c" Austria candidate: a more traditional apres-ski mountain-hut feel.
+AUSTRIA_FOLK = (
+    "Give it an après-ski Alpine mountain-hut party flavour: a bright, lively diatonic button accordion "
+    "carries a catchy folk-style hook over the beat, with bouncy oom-pah off-beat accents, hammered "
+    "dulcimer and zither plucks and cowbell hits, like traditional Austrian folk music fused with the "
+    "driving electronic groove. The accordion hook may brighten to the relative major in the chorus."
+)
+
 SUBURBAN_PROMPT = (
     "Upbeat retro arcade electro-funk and chiptune synth-pop, 108 BPM, C major, purely instrumental. "
     "Playful, sunny, breezy daytime bike ride energy. Tight punchy electronic drums with crisp snare "
@@ -150,6 +158,7 @@ BIOMES: Dict[str, Dict[str, object]] = {
         "candidates": {
             "a": AUSTRIA_PROMPT,
             "b": f"{AUSTRIA_PROMPT} Include {SHARED_THREAD}.",
+            "c": f"{AUSTRIA_PROMPT} Include {SHARED_THREAD}. {AUSTRIA_FOLK}",
         },
     },
     "tokyo": {

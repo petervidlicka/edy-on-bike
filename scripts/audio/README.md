@@ -71,7 +71,9 @@ key, mood, instrumentation, and the arc of the first minute). They describe a st
 or ask to copy a specific song, artist or melody: the model invents the melody. Suburbs has one
 candidate (`suburban_a`; take several). The other biomes have `<biome>_a` (the prompt as written) and
 `<biome>_b` (the same plus one optional addition: a Middle Eastern accent for Dubai, a shared
-"16-bit arcade synth lead and punchy drums" thread for Austria and Tokyo). A short shared suffix
+"16-bit arcade synth lead and punchy drums" thread for Austria and Tokyo). Austria also has
+`austria_c`: `austria_b` plus an après-ski mountain-hut flavour (a lively button accordion hook,
+oom-pah accents, dulcimer, zither and cowbell) for a more traditional Austrian folk feel. A short shared suffix
 (instrumental, no vocals, no spoken words) is added to each, and `force_instrumental` is set.
 
 **Length: 90 s.** A biome lasts 60 s and each biome change restarts the incoming track from 0:00

@@ -138,8 +138,9 @@ export function CreditsModal({ onClose }: CreditsModalProps) {
       style={{
         position: "fixed",
         inset: 0,
-        // Above the fullscreen hint (9998) and everything on the start screen
-        zIndex: 9999,
+        // Same level as the fullscreen hint (9998) but later in the document, so it paints above it
+        // and everything on the start screen, while staying under the rotate-device overlay (9999)
+        zIndex: 9998,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",

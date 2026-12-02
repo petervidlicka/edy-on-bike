@@ -91,6 +91,39 @@ export const SKINS: SkinDefinition[] = [
       pants: "#2a2a2a",
     },
   },
+  {
+    id: "sunset",
+    name: "Sunset Cruiser",
+    // Recolour of the cruiser with the plain helmet: warm orange, clearly apart from Royal's purple
+    helmetStyle: "standard",
+    bikeStyle: "cruiser",
+    unlockScore: 1500,
+    colors: {
+      wheel: "#4a4a54",
+      frame: "#ff6a3d",
+      helmet: "#f6ead2",
+      skin: "#c8a882",
+      shirt: "#1f9e9a",
+      pants: "#28386a",
+    },
+  },
+  {
+    id: "glacier",
+    name: "Glacier",
+    // Recolour of the racing frame + aero helmet; frame is a saturated blue (not pale ice)
+    // and wheels a mid-light grey so both stay visible on Austria's near-white snow and road
+    helmetStyle: "aero",
+    bikeStyle: "racing",
+    unlockScore: 2500,
+    colors: {
+      wheel: "#9aa5b1",
+      frame: "#2a5cc0",
+      helmet: "#ffffff",
+      skin: "#c8a882",
+      shirt: "#1b3a8c",
+      pants: "#3a3d44",
+    },
+  },
 ];
 
 export function getSkinById(id: SkinId): SkinDefinition {

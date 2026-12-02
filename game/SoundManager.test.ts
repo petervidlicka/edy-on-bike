@@ -1,9 +1,17 @@
 /**
  * Tests for SoundManager's AudioContext lifecycle: no context before the first sound, no
- * context after destroy(), and unlockAudio() resuming a context that is not running.
+ * context after destroy(), and unlockAudio() resuming a context that is not running; plus
+ * the trick sound effects (ramp launch, swoosh, landing thump, sketchy scrape).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SoundManager } from "./SoundManager";
+
+/** A fake source node (oscillator or noise) that records start/stop calls. */
+interface FakeSource {
+  start: ReturnType<typeof vi.fn>;
+  stop: ReturnType<typeof vi.fn>;
+  buffer?: unknown;
+}
 
 /** Just enough of an AudioContext for SoundManager.playJump and music start. */
 class FakeAudioContext {
@@ -11,6 +19,10 @@ class FakeAudioContext {
   state = "suspended";
   currentTime = 0;
   destination = {};
+  sampleRate = 8000;
+  /** Every node a sound created, to assert what was scheduled and that every source stops. */
+  oscillators: FakeSource[] = [];
+  bufferSources: FakeSource[] = [];
   resumeCalls = 0;
   closed = false;
 
@@ -33,13 +45,35 @@ class FakeAudioContext {
   addEventListener(): void {}
   removeEventListener(): void {}
 
-  createOscillator() {
-    return {
+  createOscillator(): FakeSource & Record<string, unknown> {
+    const osc = {
       type: "sine",
-      frequency: { setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn() },
+      frequency: { value: 0, setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn() },
       connect: vi.fn(),
       start: vi.fn(),
       stop: vi.fn(),
+    };
+    this.oscillators.push(osc);
+    return osc;
+  }
+
+  createBufferSource(): FakeSource & Record<string, unknown> {
+    const source = { buffer: null as unknown, loop: false, connect: vi.fn(), start: vi.fn(), stop: vi.fn() };
+    this.bufferSources.push(source);
+    return source;
+  }
+
+  createBuffer(_channels: number, length: number) {
+    const data = new Float32Array(length);
+    return { getChannelData: () => data };
+  }
+
+  createBiquadFilter() {
+    return {
+      type: "lowpass",
+      frequency: { value: 0, setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
+      Q: { value: 0 },
+      connect: vi.fn(),
     };
   }
 
@@ -125,6 +159,105 @@ describe("SoundManager AudioContext lifecycle", () => {
     await Promise.resolve();
     expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
+  });
+});
+
+describe("SoundManager trick sound effects", () => {
+  const effects = [
+    ["playRampLaunch", (sound: SoundManager) => sound.playRampLaunch()],
+    ["playTrickSwoosh", (sound: SoundManager) => sound.playTrickSwoosh()],
+    ["playLandThump", (sound: SoundManager) => sound.playLandThump()],
+    ["playSketchyLanding", (sound: SoundManager) => sound.playSketchyLanding()],
+  ] as const;
+
+  /** Number of sources (oscillators and noise) the context has been asked to start. */
+  function started(ctx: FakeAudioContext): number {
+    return [...ctx.oscillators, ...ctx.bufferSources].filter((node) => node.start.mock.calls.length > 0).length;
+  }
+
+  beforeEach(() => {
+    FakeAudioContext.instances = [];
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+    vi.stubGlobal("fetch", () => Promise.reject(new Error("offline")));
+    vi.stubGlobal("navigator", {});
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each(effects)("%s schedules sources that all stop on a schedule", (_name, play) => {
+    const sound = new SoundManager();
+    play(sound);
+    const [ctx] = FakeAudioContext.instances;
+    expect(started(ctx)).toBeGreaterThan(0);
+    for (const node of [...ctx.oscillators, ...ctx.bufferSources]) {
+      expect(node.stop).toHaveBeenCalledTimes(1);
+      const stopAt = node.stop.mock.calls[0][0] as number;
+      expect(stopAt).toBeGreaterThan(0);
+      expect(stopAt).toBeLessThanOrEqual(0.4); // every effect is short
+    }
+  });
+
+  it.each(effects)("%s is silent while SFX are muted, and does not create a context", (_name, play) => {
+    const sound = new SoundManager();
+    sound.setSfxMuted(true);
+    play(sound);
+    expect(FakeAudioContext.instances).toHaveLength(0);
+  });
+
+  it.each(effects)("%s schedules nothing on an existing context while muted", (_name, play) => {
+    const sound = new SoundManager();
+    sound.playJump();
+    const [ctx] = FakeAudioContext.instances;
+    const before = ctx.oscillators.length + ctx.bufferSources.length;
+    sound.setSfxMuted(true);
+    play(sound);
+    expect(ctx.oscillators.length + ctx.bufferSources.length).toBe(before);
+  });
+
+  it.each(effects)("%s does nothing after destroy and creates no context", (_name, play) => {
+    const sound = new SoundManager();
+    sound.playJump();
+    sound.destroy();
+    const [ctx] = FakeAudioContext.instances;
+    const before = ctx.oscillators.length + ctx.bufferSources.length;
+    expect(() => play(sound)).not.toThrow();
+    expect(FakeAudioContext.instances).toHaveLength(1);
+    expect(ctx.oscillators.length + ctx.bufferSources.length).toBe(before);
+  });
+
+  it("rate limits the trick swoosh by the context clock", () => {
+    const sound = new SoundManager();
+    sound.playTrickSwoosh();
+    const [ctx] = FakeAudioContext.instances;
+    expect(ctx.bufferSources).toHaveLength(1);
+
+    ctx.currentTime = 0.05; // inside the gap: dropped
+    sound.playTrickSwoosh();
+    expect(ctx.bufferSources).toHaveLength(1);
+
+    ctx.currentTime = 0.13; // past the gap: plays again
+    sound.playTrickSwoosh();
+    expect(ctx.bufferSources).toHaveLength(2);
+  });
+
+  it("reuses one cached noise buffer per length instead of allocating per call", () => {
+    const sound = new SoundManager();
+    sound.playRampLaunch();
+    sound.playRampLaunch();
+    const [ctx] = FakeAudioContext.instances;
+    expect(ctx.bufferSources).toHaveLength(2);
+    expect(ctx.bufferSources[0].buffer).toBe(ctx.bufferSources[1].buffer);
+  });
+
+  it("does not let a muted swoosh start the rate-limit clock", () => {
+    const sound = new SoundManager();
+    sound.setSfxMuted(true);
+    sound.playTrickSwoosh();
+    sound.setSfxMuted(false);
+    sound.playTrickSwoosh();
+    expect(FakeAudioContext.instances[0].bufferSources).toHaveLength(1);
   });
 });
 

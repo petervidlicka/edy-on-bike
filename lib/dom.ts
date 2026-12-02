@@ -25,6 +25,17 @@ export function isButton(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && target.tagName === "BUTTON";
 }
 
+/**
+ * Whether a modal dialog (an element with `aria-modal="true"`) is open. Game-wide input
+ * handlers return early while it is, so keys, taps and cheat codes never reach the game
+ * behind a dialog. False during server rendering.
+ * @example
+ * if (isModalOpen()) return;
+ */
+export function isModalOpen(): boolean {
+  return typeof document !== "undefined" && document.querySelector('[aria-modal="true"]') !== null;
+}
+
 /** When the last touch handler fired; a click within GHOST_CLICK_MS of it is the browser's echo. */
 let lastTouchTime = 0;
 

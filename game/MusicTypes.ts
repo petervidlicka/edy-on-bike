@@ -24,7 +24,11 @@ export interface MusicController {
   pause(): void;
   /** Continues after {@link MusicController.pause}. */
   resume(): void;
-  /** Mutes or unmutes the music. */
+  /**
+   * Mutes or unmutes the music. The Web Audio player stops its sources while muted and
+   * continues the track from the position at mute on unmute (a biome change while muted
+   * restarts the new track from 0); the element-based fallback keeps playing silently.
+   */
   setMuted(muted: boolean): void;
   /**
    * Switches to another track, with a fade when music is audible.
@@ -87,6 +91,8 @@ export interface MusicContext {
   readonly state: string;
   readonly destination: MusicNode;
   resume(): Promise<void>;
+  /** Decodes compressed audio bytes. Detaches (consumes) the buffer it is given. */
+  decodeAudioData(data: ArrayBuffer): Promise<MusicBuffer>;
   createGain(): MusicGainNode;
   createBufferSource(): MusicSourceNode;
 }
@@ -96,10 +102,13 @@ export interface MusicAudioEnv {
   /** The shared AudioContext, created on first use (which must be inside a user gesture). */
   getContext(): MusicContext;
   /**
-   * Fetches and decodes one track. Rejects on network, HTTP or decode errors.
+   * Fetches the encoded bytes of one track. Rejects on network or HTTP errors, and with an
+   * abort error when `signal` fires; it never needs the AudioContext, so it is safe to call
+   * before the first user gesture.
    * @param url - Public path of the track.
+   * @param signal - Aborts the request when the track is no longer wanted.
    */
-  load(url: string): Promise<MusicBuffer>;
+  fetchBytes(url: string, signal: AbortSignal): Promise<ArrayBuffer>;
   /**
    * Runs `fn` once after `ms` of wall-clock time.
    * @returns A function that cancels it.

@@ -100,6 +100,11 @@ export class HtmlAudioMusicPlayer implements MusicController {
   /** No-op: an <audio> element streams, so there is nothing to warm up. */
   preload(): void {}
 
+  /**
+   * Mutes or unmutes by flipping `audio.muted`, so the track keeps playing silently;
+   * unmuting plays the current track if a biome changed while muted.
+   * @param muted - Whether the music should be silent.
+   */
   setMuted(muted: boolean): void {
     this.muted = muted;
     if (this.audioA) this.audioA.muted = muted;
@@ -122,6 +127,7 @@ export class HtmlAudioMusicPlayer implements MusicController {
     if (audio.paused) safePlay(audio);
   }
 
+  /** Plays the current track from the beginning; no-op if already playing, and nothing is created while muted. */
   start(): void {
     if (this.playing) return;
     this.playing = true;
@@ -133,6 +139,7 @@ export class HtmlAudioMusicPlayer implements MusicController {
     safePlay(audio);
   }
 
+  /** Stops both slots and rewinds them, abandoning any crossfade. */
   stop(): void {
     this.playing = false;
     this.paused = false;

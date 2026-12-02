@@ -12,7 +12,10 @@ import {
 } from "./constants";
 import type { CrashVariantId } from "./crashes/types";
 import { VoiceManager } from "./VoiceManager";
+import { HtmlAudioMusicPlayer } from "./HtmlAudioMusicPlayer";
 import { MusicPlayer } from "./MusicPlayer";
+import type { MusicController } from "./MusicTypes";
+import { createWebAudioMusicEnv } from "./WebAudioMusicEnv";
 
 /** One synthesised note: an oscillator through a gain envelope that fades out over `length`. */
 interface Tone {
@@ -88,8 +91,15 @@ export class SoundManager {
   /** Output of the crash sound that is playing, so it can be cut short (see stopCrashSounds). */
   private crashBus: GainNode | null = null;
 
-  /** Background music with crossfades and ducking. */
-  private readonly music = new MusicPlayer();
+  /**
+   * Background music with crossfades and ducking. Routed through the shared AudioContext
+   * (the only way to control volume on iOS); the element-based player is a fallback for
+   * environments without Web Audio.
+   */
+  private readonly music: MusicController =
+    typeof AudioContext === "undefined"
+      ? new HtmlAudioMusicPlayer()
+      : new MusicPlayer(createWebAudioMusicEnv(() => this.getCtx()));
 
   /** Edy's voice lines. Shares this manager's AudioContext, SFX mute and music ducking. */
   readonly voice = new VoiceManager({
@@ -338,10 +348,19 @@ export class SoundManager {
 
   /**
    * Smoothly crossfade from the current music track to a new one.
-   * Ramps the active slot volume down while ramping the new slot up.
+   * Ramps the playing track down while ramping the new one up.
    */
   crossfadeTo(track: string, durationMs = 3000): void {
     this.music.crossfadeTo(track, durationMs);
+  }
+
+  /**
+   * Warms up the next biome's track shortly before the change, so the crossfade can start
+   * on time (decoding a track takes a moment).
+   * @param track - Public path of the upcoming track.
+   */
+  preloadMusic(track: string): void {
+    this.music.preload(track);
   }
 
   /**

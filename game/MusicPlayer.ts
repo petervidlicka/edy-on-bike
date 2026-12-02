@@ -1,249 +1,420 @@
 /**
- * Background music: two <audio> slots so a biome change can crossfade from one track
- * to the next, plus mute, pause/resume and ducking (dipping under a voice line).
- * Owned by SoundManager, which exposes it through its own music methods.
+ * Background music through Web Audio, so volume works on iOS (where HTMLAudioElement.volume
+ * is read-only): crossfades between biome tracks, ducking under voice lines, mute and
+ * pause/resume. Owned by SoundManager, which exposes it through its own music methods.
+ *
+ * Graph: AudioBufferSourceNode (looping) -> per-track GainNode (crossfade) -> one music bus
+ * GainNode (base volume x duck level) -> destination. All fades are scheduled on the audio
+ * clock; the only timers are the ones that tidy up after a crossfade.
+ *
+ * Decoded tracks are large (tens of MB), so only the playing track and, at most, the next
+ * one are kept; see {@link MusicPlayer.preload}.
  */
+import {
+  DEFAULT_TRACK,
+  MUSIC_VOLUME,
+  type MusicAudioEnv,
+  type MusicBuffer,
+  type MusicContext,
+  type MusicController,
+  type MusicGainNode,
+  type MusicSourceNode,
+} from "./MusicTypes";
 
-/** The suburban track every run starts on. */
-const DEFAULT_TRACK = "/music.mp3";
+/** Shortest fade-in for a track that arrives after its crossfade window has closed. */
+const LATE_FADE_IN_S = 0.25;
 
-/** Target volume when music is playing (not muted). */
-const MUSIC_VOLUME = 0.45;
+/** A playing track: its source, its crossfade gain, and where in the track it started. */
+interface Voice {
+  readonly source: MusicSourceNode;
+  readonly gain: MusicGainNode;
+  /** AudioContext time at which the source was started. */
+  readonly startedAt: number;
+  /** Offset into the track, in seconds, at which it was started. */
+  readonly offset: number;
+  readonly duration: number;
+}
 
-type Slot = "A" | "B";
-
-/**
- * Starts playback, treating a rejected play() as "not now": browsers reject it when
- * autoplay is blocked (no user gesture yet) or when the element was paused again before
- * play resolved, and in both cases the right response is to stay silent until the next
- * start/unmute/resume call, which goes through playCurrentTrack again.
- */
-function safePlay(audio: HTMLAudioElement): void {
-  audio.play().catch(() => undefined);
+/** Duck gain ramp, kept so the level at any instant is known without reading AudioParam.value. */
+interface DuckRamp {
+  from: number;
+  to: number;
+  start: number;
+  end: number;
 }
 
 /**
- * Dual-slot music player with crossfades and ducking.
+ * Web Audio music player. Behaves like the old element-based player (see MusicController)
+ * but with volume control that works on every platform.
+ *
+ * State: `playing` (a run is on), `muted`, `paused`; sound is audible only when playing and
+ * neither muted nor paused. Every change that makes pending work stale bumps `epoch`, so
+ * a decode that resolves late can never start audio after stop/reset/destroy/pause/mute or
+ * a newer crossfade.
  * @example
- * const music = new MusicPlayer();
- * music.start();                 // plays the default track
- * music.crossfadeTo("/dubai.mp3"); // 3 s crossfade on a biome change
+ * const music = new MusicPlayer(createWebAudioMusicEnv(() => ctx));
+ * music.start();
+ * music.preload("/music-dubai.mp3");   // ~10 s before the biome change
+ * music.crossfadeTo("/music-dubai.mp3", 3000);
  */
-export class MusicPlayer {
+export class MusicPlayer implements MusicController {
   private muted = false;
   private playing = false;
-  /** True while the game is paused — unmute and biome changes must not start music then. */
+  /** True while the game is paused: unmute and biome changes must not start music then. */
   private paused = false;
-  private audioA: HTMLAudioElement | null = null;
-  private audioB: HTMLAudioElement | null = null;
-  private activeSlot: Slot = "A";
-  private crossfadeTimer: ReturnType<typeof setInterval> | null = null;
-  /** Track being faded out by an in-progress crossfade. */
-  private crossfadeFrom: HTMLAudioElement | null = null;
+  private destroyed = false;
   private currentTrack = DEFAULT_TRACK;
-  /** Multiplier on the music volume (1 = normal); dips while a voice line plays. */
-  private duckLevel = 1;
-  private duckTimer: ReturnType<typeof setInterval> | null = null;
+  /** Track announced by preload() that is expected to be played next. */
+  private nextTrack: string | null = null;
+  /** Seconds into `currentTrack` to continue from when it is next started. */
+  private position = 0;
+  /** Bumped by every operation that invalidates in-flight loads. */
+  private epoch = 0;
 
-  private getActiveAudio(): HTMLAudioElement | null {
-    return this.activeSlot === "A" ? this.audioA : this.audioB;
+  private ctx: MusicContext | null = null;
+  private bus: MusicGainNode | null = null;
+  /** The track the listener hears (the incoming one during a crossfade). */
+  private active: Voice | null = null;
+  /** The track being faded out, during a crossfade. */
+  private outgoing: Voice | null = null;
+  /** Set while a crossfade is running; cancels its tidy-up timer. */
+  private fade: { cancelTimer: () => void } | null = null;
+
+  private duckRamp: DuckRamp = { from: 1, to: 1, start: 0, end: 0 };
+  private readonly buffers = new Map<string, MusicBuffer>();
+  private readonly loads = new Map<string, Promise<MusicBuffer | null>>();
+
+  /**
+   * @param env - Audio context, loader and timers; injected so tests can fake Web Audio.
+   */
+  constructor(private readonly env: MusicAudioEnv) {}
+
+  private audible(): boolean {
+    return this.playing && !this.muted && !this.paused;
   }
 
-  /** Music volume right now: the base volume scaled by the current duck. */
-  private level(): number {
-    return MUSIC_VOLUME * this.duckLevel;
+  /** Plays the current track from the beginning; does nothing if already playing, and loads nothing while muted. */
+  start(): void {
+    if (this.destroyed || this.playing) return;
+    this.playing = true;
+    this.paused = false;
+    this.position = 0;
+    if (this.muted) return;
+    this.playCurrent();
+  }
+
+  /** Stops the music and rewinds; keeps only the current track's decoded buffer. */
+  stop(): void {
+    this.playing = false;
+    this.paused = false;
+    this.epoch++;
+    this.killVoices();
+    this.position = 0;
+    this.nextTrack = null;
+    this.pruneBuffers();
   }
 
   /**
-   * Eases the music volume to `level` times normal, used to make room for voice lines. A
-   * crossfade drives the volumes itself and reads the duck on every tick, so while one runs
-   * only the duck factor changes here.
+   * Silences the music and finishes any crossfade, so the outgoing track cannot continue
+   * underneath. An AudioBufferSourceNode cannot pause, so the position is remembered and
+   * resume() starts a new source there.
+   */
+  pause(): void {
+    this.paused = true;
+    this.silence();
+  }
+
+  /** Continues the current track from where pause() left it. */
+  resume(): void {
+    this.paused = false;
+    if (this.playing && !this.muted) this.playCurrent();
+  }
+
+  /**
+   * Mutes or unmutes. Muting stops the sources (saving CPU) and remembers the position;
+   * unmuting plays `currentTrack`, which covers a run that started muted and a biome that
+   * changed while muted.
+   * @param muted - Whether the music should be silent.
+   */
+  setMuted(muted: boolean): void {
+    if (this.muted === muted) return;
+    this.muted = muted;
+    if (muted) this.silence();
+    else if (this.playing && !this.paused) this.playCurrent();
+  }
+
+  /**
+   * Switches to another track. When music is not audible (not playing, muted or paused)
+   * this only changes `currentTrack`; start/unmute/resume play it from the beginning. When
+   * audible, the old track fades out over `durationMs` and the new one fades in; if the new
+   * track has not finished decoding, the old one still fades out on time and the new one
+   * fades in as soon as it is ready. A crossfade already running is completed first.
+   * @param track - Public path of the incoming track.
+   * @param durationMs - Length of the crossfade.
+   */
+  crossfadeTo(track: string, durationMs = 3000): void {
+    if (this.destroyed) return;
+    if (!this.audible()) {
+      this.switchTrack(track);
+      return;
+    }
+    if (track === this.currentTrack) return;
+    this.completeCrossfade();
+    const outgoing = this.active;
+    this.switchTrack(track);
+    if (!outgoing || !this.ctx) {
+      // Nothing is sounding yet (first track still decoding): just start the new one
+      this.playCurrent();
+      return;
+    }
+    const token = ++this.epoch;
+    const now = this.ctx.currentTime;
+    const deadline = now + Math.max(durationMs, 0) / 1000;
+    this.active = null;
+    this.outgoing = outgoing;
+    outgoing.gain.gain.cancelScheduledValues(now);
+    outgoing.gain.gain.setValueAtTime(1, now);
+    outgoing.gain.gain.linearRampToValueAtTime(0, deadline);
+    this.scheduleFinish(deadline);
+    void this.prepare(track).then((ready) => {
+      if (ready && token === this.epoch) this.startIncoming(ready, deadline);
+    });
+  }
+
+  /**
+   * Starts fetching and decoding a track that will be needed soon, so the crossfade into it
+   * does not wait for the decode. Does nothing while stopped or muted. Only this track and
+   * the current one are ever kept.
+   * @param track - Public path of the upcoming track.
+   */
+  preload(track: string): void {
+    if (this.destroyed || !this.playing || this.muted || track === this.currentTrack) return;
+    this.nextTrack = track;
+    void this.loadTrack(track);
+  }
+
+  /**
+   * Eases the music to `level` times normal volume on the bus, so it composes with a
+   * crossfade and survives track changes.
    * @param level - 1 for normal volume, below 1 to duck.
    * @param rampMs - Time to reach it; 0 jumps there.
    */
   duck(level: number, rampMs: number): void {
-    if (this.duckTimer) {
-      clearInterval(this.duckTimer);
-      this.duckTimer = null;
+    const ctx = this.ctx;
+    if (!this.bus || !ctx) {
+      // No bus yet: the bus is created at this level when music first plays
+      this.duckRamp = { from: level, to: level, start: 0, end: 0 };
+      return;
     }
-    const from = this.duckLevel;
-    const startedAt = performance.now();
-    const step = () => {
-      const t = rampMs <= 0 ? 1 : Math.min((performance.now() - startedAt) / rampMs, 1);
-      this.duckLevel = from + (level - from) * t;
-      const active = this.getActiveAudio();
-      if (active && !this.crossfadeTimer) active.volume = this.level();
-      if (t >= 1 && this.duckTimer) {
-        clearInterval(this.duckTimer);
-        this.duckTimer = null;
-      }
-    };
+    const now = ctx.currentTime;
+    const from = this.duckLevelAt(now);
+    const param = this.bus.gain;
+    param.cancelScheduledValues(now);
     if (rampMs <= 0) {
-      step();
+      param.setValueAtTime(MUSIC_VOLUME * level, now);
+      this.duckRamp = { from: level, to: level, start: now, end: now };
       return;
     }
-    this.duckTimer = setInterval(step, 30);
+    const end = now + rampMs / 1000;
+    param.setValueAtTime(MUSIC_VOLUME * from, now);
+    param.linearRampToValueAtTime(MUSIC_VOLUME * level, end);
+    this.duckRamp = { from, to: level, start: now, end };
   }
 
-  /** The slot's element, replaced if it holds a different track. */
-  private ensureAudio(slot: Slot, track: string): HTMLAudioElement {
-    const current = slot === "A" ? this.audioA : this.audioB;
-    if (current && current.src === new URL(track, location.href).href) return current;
-    if (current) {
-      current.pause();
-      current.src = "";
-    }
-    const audio = new Audio(track);
-    audio.loop = true;
-    audio.volume = this.level();
-    if (slot === "A") this.audioA = audio;
-    else this.audioB = audio;
-    return audio;
-  }
-
-  setMuted(muted: boolean): void {
-    this.muted = muted;
-    if (this.audioA) this.audioA.muted = muted;
-    if (this.audioB) this.audioB.muted = muted;
-    if (!muted && this.playing && !this.paused && !this.crossfadeTimer) {
-      this.playCurrentTrack();
-    }
-  }
-
-  /**
-   * Make sure the active slot is playing `currentTrack`. A run that started
-   * muted never created its audio, and a biome change while muted or paused
-   * only swapped `currentTrack` — so unmute and resume both go through here
-   * rather than just un-pausing whatever element the slot holds.
-   */
-  private playCurrentTrack(): void {
-    const audio = this.ensureAudio(this.activeSlot, this.currentTrack);
-    audio.muted = false;
-    audio.volume = this.level();
-    if (audio.paused) safePlay(audio);
-  }
-
-  start(): void {
-    if (this.playing) return;
-    this.playing = true;
-    this.paused = false;
-    if (this.muted) return;
-    const audio = this.ensureAudio(this.activeSlot, this.currentTrack);
-    audio.currentTime = 0;
-    audio.volume = this.level();
-    safePlay(audio);
-  }
-
-  stop(): void {
-    this.playing = false;
-    this.paused = false;
-    this.cancelCrossfade();
-    this.crossfadeFrom = null;
-    for (const audio of [this.audioA, this.audioB]) {
-      if (!audio) continue;
-      audio.pause();
-      audio.currentTime = 0;
-    }
-  }
-
-  pause(): void {
-    this.paused = true;
-    // Finish any crossfade now so the outgoing track doesn't keep playing
-    // underneath the pause.
-    if (this.crossfadeTimer) this.completeCrossfade();
-    const active = this.getActiveAudio();
-    if (active && !active.paused) {
-      active.pause();
-    }
-  }
-
-  resume(): void {
-    this.paused = false;
-    if (this.playing && !this.muted) {
-      this.playCurrentTrack();
-    }
-  }
-
-  /**
-   * Smoothly crossfade from the current track to a new one.
-   * Ramps the active slot volume down while ramping the new slot up.
-   */
-  crossfadeTo(track: string, durationMs = 3000): void {
-    if (!this.playing || this.muted || this.paused) {
-      // Not audible — just switch track; start/unmute/resume will play it
-      this.currentTrack = track;
-      return;
-    }
-
-    if (this.crossfadeTimer) this.completeCrossfade();
-
-    const oldSlot = this.activeSlot;
-    const newSlot: Slot = oldSlot === "A" ? "B" : "A";
-    const oldAudio = this.getActiveAudio();
-    const newAudio = this.ensureAudio(newSlot, track);
-
-    newAudio.currentTime = 0;
-    newAudio.volume = 0;
-    newAudio.muted = this.muted;
-    safePlay(newAudio);
-
-    const stepMs = 50;
-    const steps = Math.ceil(durationMs / stepMs);
-    let step = 0;
-    this.crossfadeFrom = oldAudio;
-
-    this.crossfadeTimer = setInterval(() => {
-      step++;
-      const t = Math.min(step / steps, 1);
-
-      if (oldAudio) {
-        oldAudio.volume = this.level() * (1 - t);
-      }
-      newAudio.volume = this.level() * t;
-
-      if (t >= 1) this.completeCrossfade();
-    }, stepMs);
-
-    // Set active slot immediately so pause/resume works on the new track
-    this.activeSlot = newSlot;
-    this.currentTrack = track;
-  }
-
-  /** Stop and revert to the default suburban track. Call on game restart. */
+  /** Stops and goes back to the default suburban track. Call on game restart. */
   reset(): void {
     this.stop();
     this.currentTrack = DEFAULT_TRACK;
-    this.activeSlot = "A";
+    this.pruneBuffers();
   }
 
-  /** Stops everything and releases both elements. */
+  /** Stops everything and releases the nodes and every decoded buffer. */
   destroy(): void {
-    if (this.duckTimer) clearInterval(this.duckTimer);
-    this.duckTimer = null;
     this.stop();
-    for (const audio of [this.audioA, this.audioB]) {
-      if (audio) audio.src = "";
-    }
-    this.audioA = null;
-    this.audioB = null;
+    this.destroyed = true;
+    this.bus?.disconnect();
+    this.bus = null;
+    this.buffers.clear();
+    this.loads.clear();
   }
 
-  /** Jump an in-progress crossfade to its end: new track at full volume, old one stopped. */
+  // ── Internals ──
+
+  /** Changes the current track while nothing will be heard; it starts from the beginning. */
+  private switchTrack(track: string): void {
+    this.currentTrack = track;
+    this.position = 0;
+    // Whatever was announced as "next" is stale now; the next preload names the one after
+    this.nextTrack = null;
+    this.pruneBuffers();
+  }
+
+  /** Stops all sound, remembering where the current track was. Used by pause and mute. */
+  private silence(): void {
+    this.epoch++;
+    this.completeCrossfade();
+    if (this.active) this.position = this.positionOf(this.active);
+    this.killVoices();
+  }
+
+  /** Where in its loop a voice is right now, in seconds. */
+  private positionOf(voice: Voice): number {
+    if (!this.ctx || voice.duration <= 0) return 0;
+    return (voice.offset + (this.ctx.currentTime - voice.startedAt)) % voice.duration;
+  }
+
+  /** Starts `currentTrack` at `position` once it is decoded and the context is running. */
+  private playCurrent(): void {
+    if (this.active) return;
+    const token = ++this.epoch;
+    const offset = this.position;
+    void this.prepare(this.currentTrack).then((ready) => {
+      if (!ready || token !== this.epoch) return;
+      this.active = this.createVoice(ready.ctx, ready.buffer, offset);
+    });
+  }
+
+  /** Brings the incoming track of a crossfade in; late arrivals still get a short fade-in. */
+  private startIncoming(ready: Ready, deadline: number): void {
+    const { ctx, buffer } = ready;
+    const now = ctx.currentTime;
+    const voice = this.createVoice(ctx, buffer, 0);
+    const fadeEnd = Math.max(deadline, now + LATE_FADE_IN_S);
+    voice.gain.gain.setValueAtTime(0, now);
+    voice.gain.gain.linearRampToValueAtTime(1, fadeEnd);
+    this.active = voice;
+    if (this.fade && fadeEnd > deadline) this.scheduleFinish(fadeEnd);
+  }
+
+  /** Wires a looping source through its own gain into the bus and starts it. */
+  private createVoice(ctx: MusicContext, buffer: MusicBuffer, offset: number): Voice {
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    const gain = ctx.createGain();
+    source.connect(gain);
+    gain.connect(this.ensureBus(ctx));
+    const start = buffer.duration > 0 ? offset % buffer.duration : 0;
+    source.start(0, start);
+    return { source, gain, startedAt: ctx.currentTime, offset: start, duration: buffer.duration };
+  }
+
+  private ensureBus(ctx: MusicContext): MusicGainNode {
+    if (this.bus) return this.bus;
+    const bus = ctx.createGain();
+    bus.gain.setValueAtTime(MUSIC_VOLUME * this.duckLevelAt(ctx.currentTime), ctx.currentTime);
+    bus.connect(ctx.destination);
+    this.bus = bus;
+    return bus;
+  }
+
+  private duckLevelAt(time: number): number {
+    const { from, to, start, end } = this.duckRamp;
+    if (time >= end) return to;
+    return from + ((to - from) * (time - start)) / (end - start);
+  }
+
+  /** Arms the timer that ends the crossfade at audio time `at`, replacing any earlier one. */
+  private scheduleFinish(at: number): void {
+    this.fade?.cancelTimer();
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const delayMs = Math.max(0, at - ctx.currentTime) * 1000;
+    this.fade = { cancelTimer: this.env.setTimer(() => this.completeCrossfade(), delayMs) };
+  }
+
+  /** Jumps a crossfade to its end: the outgoing track stops, the new one is at full gain. */
   private completeCrossfade(): void {
-    this.cancelCrossfade();
-    if (this.crossfadeFrom) {
-      this.crossfadeFrom.pause();
-      this.crossfadeFrom.currentTime = 0;
-      this.crossfadeFrom = null;
+    if (!this.fade && !this.outgoing) return;
+    this.fade?.cancelTimer();
+    this.fade = null;
+    if (this.outgoing) this.stopVoice(this.outgoing);
+    this.outgoing = null;
+    if (this.active && this.ctx) {
+      const now = this.ctx.currentTime;
+      this.active.gain.gain.cancelScheduledValues(now);
+      this.active.gain.gain.setValueAtTime(1, now);
     }
-    const active = this.getActiveAudio();
-    if (active) active.volume = this.level();
+    this.pruneBuffers();
   }
 
-  private cancelCrossfade(): void {
-    if (this.crossfadeTimer) {
-      clearInterval(this.crossfadeTimer);
-      this.crossfadeTimer = null;
+  private stopVoice(voice: Voice): void {
+    voice.source.stop();
+    voice.source.disconnect();
+    voice.gain.disconnect();
+  }
+
+  /** Stops every node and cancels the crossfade timer. */
+  private killVoices(): void {
+    this.fade?.cancelTimer();
+    this.fade = null;
+    for (const voice of [this.outgoing, this.active]) {
+      if (voice) this.stopVoice(voice);
+    }
+    this.outgoing = null;
+    this.active = null;
+  }
+
+  /**
+   * Resolves the context and the decoded track together. Failures (no context, context
+   * that will not resume, fetch or decode errors) are warned about here and yield null:
+   * the game carries on silently and the next start/unmute/resume tries again.
+   */
+  private async prepare(track: string): Promise<Ready | null> {
+    if (this.destroyed) return null;
+    try {
+      const ctx = this.env.getContext();
+      this.ctx = ctx;
+      const [buffer] = await Promise.all([this.loadTrack(track), this.ensureRunning(ctx)]);
+      return buffer ? { ctx, buffer } : null;
+    } catch (error) {
+      console.warn(`[MusicPlayer] Cannot play music track "${track}"; continuing without it.`, error);
+      return null;
     }
   }
+
+  /** Resumes a suspended or iOS-"interrupted" context and waits for it. */
+  private async ensureRunning(ctx: MusicContext): Promise<void> {
+    if (ctx.state !== "running") await ctx.resume();
+  }
+
+  /** Fetches and decodes a track once; concurrent callers share the request. Never rejects. */
+  private loadTrack(track: string): Promise<MusicBuffer | null> {
+    const cached = this.buffers.get(track);
+    if (cached) return Promise.resolve(cached);
+    const pending = this.loads.get(track);
+    if (pending) return pending;
+    const load = this.env.load(track).then(
+      (buffer) => {
+        this.loads.delete(track);
+        // Drop it if the track stopped being wanted while it decoded
+        if (this.isWanted(track)) this.buffers.set(track, buffer);
+        return buffer;
+      },
+      (error: unknown) => {
+        this.loads.delete(track);
+        console.warn(`[MusicPlayer] Could not load music track "${track}"; continuing without it.`, error);
+        return null;
+      },
+    );
+    this.loads.set(track, load);
+    return load;
+  }
+
+  private isWanted(track: string): boolean {
+    return !this.destroyed && (track === this.currentTrack || track === this.nextTrack);
+  }
+
+  /** Releases decoded tracks that are neither playing nor next. */
+  private pruneBuffers(): void {
+    for (const track of [...this.buffers.keys()]) {
+      if (!this.isWanted(track)) this.buffers.delete(track);
+    }
+  }
+}
+
+/** A context that is running together with the decoded track to play on it. */
+interface Ready {
+  ctx: MusicContext;
+  buffer: MusicBuffer;
 }

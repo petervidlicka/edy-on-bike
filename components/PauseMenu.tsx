@@ -20,7 +20,7 @@ import { CountdownOverlay } from "./CountdownOverlay";
 import { GlassPanel } from "./ui/GlassPanel";
 import { ScreenTitle } from "./ui/ScreenTitle";
 import { GlassButton } from "./ui/GlassButton";
-import { font } from "./ui/tokens";
+import { font, text } from "./ui/tokens";
 
 /** Time each countdown number stays on screen (3 numbers = 1.5 s total). */
 const COUNTDOWN_STEP_MS = 500;
@@ -181,7 +181,7 @@ export function PauseMenu({
               aria-label="Controls"
               style={{ display: "flex", gap: "0.25rem", alignItems: "center", justifyContent: "center", flexWrap: "wrap" }}
             >
-              <span style={{ fontSize: "0.875rem" }}>Controls:</span>
+              <span style={text.label}>Controls</span>
               {CONTROL_MODES.map((mode) => (
                 <GlassButton
                   key={mode}

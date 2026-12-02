@@ -29,7 +29,7 @@ import type { FloatingTextStyle } from "./rendering/FloatingTextRenderer";
 import { spawnObstacle, nextSpawnGap, moveObstacle, spawnGapPadding } from "./Obstacle";
 import { DebugCourse } from "./DebugCourse";
 import { checkCollision, checkRideableCollision } from "./Collision";
-import { processRampInteractions, processRidingState } from "./RampPhysics";
+import { isRampLaunch, processRampInteractions, processRidingState } from "./RampPhysics";
 import { SoundManager } from "./SoundManager";
 import { EnvironmentManager } from "./environments";
 import { getSkinById } from "./skins";
@@ -359,7 +359,7 @@ export class Engine {
       jumpPlayer(this.player);
       if (this.player.jumpCount > prevCount) {
         this.sound.playJump(prevCount === 1);
-        if (prevCount === 0 && this.player.rampBoost) this.sound.playRampLaunch();
+        if (prevCount === 0 && isRampLaunch(true, this.player)) this.sound.playRampLaunch();
       }
       // Jumping off the top ends the grind right away rather than on the next frame
       if (this.scoring.grinding && !this.player.ridingObstacle) this.scoring.endGrind();
@@ -476,7 +476,7 @@ export class Engine {
     const onSurface = this.player.isOnGround || this.player.ridingObstacle !== null;
     processRampInteractions(this.player, this.obstacles, this.groundY, dt);
     processRidingState(this.player);
-    if (onSurface && !this.player.isOnGround && !this.player.ridingObstacle && this.player.rampBoost) this.sound.playRampLaunch();
+    if (isRampLaunch(onSurface, this.player)) this.sound.playRampLaunch();
     this.scoring.updateGrind(dtMs, dt);
 
     // Collision detection
@@ -496,6 +496,7 @@ export class Engine {
           const landPose = this.player.activeTrick !== TrickType.NONE;
           this.landingSurfaceY = obs.y;
           if (processTrickLanding(trickCtx, landFlip, landPose, this.player.backflipAngle, this.player.flipDirection, FULL_FLIP, FLIP_TOLERANCE, SKETCHY_TOLERANCE)) return;
+          this.sound.playLandThump();
           this.player.ridingObstacle = obs;
           this.player.y = obs.y - this.player.height;
           this.player.velocityY = 0;

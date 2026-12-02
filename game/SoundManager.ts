@@ -69,9 +69,11 @@ const BOINGS = [
 ];
 
 /**
- * Shortest gap between two trick swooshes (s on the context clock). A combo can queue up to
- * six flips and poses in one airtime, and the no-hander can be re-queued every ~80 ms, so
- * without it the swooshes would blur into a continuous hiss.
+ * Shortest gap between two trick swooshes (s on the context clock). Queued repeats of one
+ * trick are already spaced out by the game (a flip re-queues no sooner than ~145 ms, a
+ * no-hander ~167 ms, a superman ~278 ms, each capped at MAX_FLIP_COUNT), so this only drops
+ * starts of different tricks that land within a blink of each other (e.g. a flip and a
+ * pose pressed together), which would otherwise stack into one louder smear of noise.
  */
 const TRICK_SWOOSH_MIN_GAP_S = 0.12;
 
@@ -342,8 +344,8 @@ export class SoundManager {
     const ctx = this.getCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
-    this.noiseBurst(ctx, { at: now, length: 0.3, bandFrom: 400, bandTo: 2400, q: 1.2, peak: 0.16, attack: 0.08 });
-    this.sweep(ctx, ctx.destination, "sine", 180, 520, now, 0.25, 0.07);
+    this.noiseBurst(ctx, { at: now, length: 0.3, bandFrom: 400, bandTo: 2400, q: 1.2, peak: 0.11, attack: 0.08 });
+    this.sweep(ctx, ctx.destination, "sine", 180, 520, now, 0.25, 0.05);
   }
 
   /**
@@ -369,14 +371,14 @@ export class SoundManager {
     const ctx = this.getCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
-    this.sweep(ctx, ctx.destination, "sine", 150, 55, now, 0.14, 0.24, 0.1);
+    this.sweep(ctx, ctx.destination, "sine", 150, 55, now, 0.14, 0.16, 0.1);
     const tap = ctx.createBufferSource();
     tap.buffer = this.noiseBuffer(ctx, 0.08);
     const lowpass = ctx.createBiquadFilter();
     lowpass.type = "lowpass";
     lowpass.frequency.value = 500;
     const tapGain = ctx.createGain();
-    tapGain.gain.setValueAtTime(0.12, now);
+    tapGain.gain.setValueAtTime(0.08, now);
     tapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
     tap.connect(lowpass);
     lowpass.connect(tapGain);
@@ -397,7 +399,7 @@ export class SoundManager {
     const now = ctx.currentTime;
     const start = now + 0.03;
     const length = 0.3;
-    const band = this.noiseBurst(ctx, { at: start, length, bandFrom: 1700, bandTo: 1100, q: 2.5, peak: 0.12, attack: 0.03 });
+    const band = this.noiseBurst(ctx, { at: start, length, bandFrom: 1700, bandTo: 1100, q: 2.5, peak: 0.08, attack: 0.03 });
     const lfo = ctx.createOscillator();
     const depth = ctx.createGain();
     lfo.type = "sine";

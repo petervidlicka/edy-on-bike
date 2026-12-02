@@ -174,7 +174,7 @@ export class VoiceManager {
     const key = clipKeysFor({ event, variant }).find((k) => (this.clips.get(k)?.length ?? 0) > 0);
     if (!key) {
       // The clip may simply not be decoded yet; say it when loading finishes
-      if (this.loading) this.hold(event, variant);
+      if (this.loading && VOICE_EVENTS[event].holdable !== false) this.hold(event, variant);
       return false;
     }
     const buffers = this.clips.get(key);
@@ -184,7 +184,7 @@ export class VoiceManager {
     const now = performance.now();
     if (this.playing) {
       if (priority <= this.playing.priority) {
-        if (wait) this.hold(event, variant);
+        if (wait && VOICE_EVENTS[event].holdable !== false) this.hold(event, variant);
         return false;
       }
     } else if (!ignoreCooldown && now - this.lastStartMs < GLOBAL_COOLDOWN_MS && priority <= this.lastPriority) {

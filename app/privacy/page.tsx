@@ -75,8 +75,8 @@ export default function PrivacyPage() {
           <ScreenTitle level="section" as="h2">On your device</ScreenTitle>
           <p style={text.body}>
             The game saves these in your browser&apos;s or app&apos;s local storage: your nickname, your chosen
-            bike, your best score and unlock progress, and your music, sound effect and vibration settings. This
-            stays on your device. Clearing your browser&apos;s site data or uninstalling the app deletes it.
+            bike, your best score and unlock progress, your music, sound effect and vibration settings, and which
+            tips you have already seen. This stays on your device. Clearing your browser&apos;s site data or uninstalling the app deletes it.
           </p>
 
           <ScreenTitle level="section" as="h2">The leaderboard (optional)</ScreenTitle>

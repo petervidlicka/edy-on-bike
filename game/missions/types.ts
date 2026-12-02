@@ -20,35 +20,35 @@ export type MissionScope = "run" | "total";
  * The mechanic a mission teaches. The refill avoids two active missions of the same group,
  * so the player is nudged to try different things instead of three flip goals at once.
  */
-export type MissionGroup = "flip" | "pose" | "poseFlip" | "landings" | "clean" | "combo" | "grind" | "bigAir" | "biome" | "rescue" | "score";
+export type MissionGroup = "flip" | "pose" | "poseFlip" | "landings" | "clean" | "combo" | "grind" | "bigAir" | "biome" | "variety" | "score";
 
 /**
  * Declarative description of what a mission measures in one run. Missions are data, so a new
  * one is a new row in the pool and cannot drift from the evaluation code.
  * - `trickCount`: completions of the given tricks (a "Double" counts 2).
  * - `trickBest`: the most completions of the given tricks in one landing (3 for a Triple).
- * - `landing`: landings of one exact combination (`landingKey`), clean or sketchy.
+ * - `landingHas`: landings that contain every listed part with at least its count (a Superman
+ *   Double Backflip contains a Superman and a Backflip), clean or sketchy.
+ * - `distinctTricks`: how many different air tricks were landed.
  * - `landings`: all trick landings, clean or sketchy.
  * - `cleanLandings`: trick landings that were not sketchy.
- * - `comboMultiplier` / `comboLinks`: best chain multiplier / most links in one chain.
+ * - `comboLinks`: most links in one chain (multiplier goals are expressed as links, so progress is whole numbers).
  * - `bigAirs`: big-air jumps.
  * - `grinds`: rides along any rideable obstacle, or only along the listed obstacle types.
  * - `biome`: 1 once the biome was reached, else 0.
- * - `revives`: ambulance revives.
  * - `score`: the run's final score (not part of `RunStats`, so passed to the evaluation).
  */
 export type MissionMeasure =
   | { readonly kind: "trickCount"; readonly tricks: readonly TallyTrickId[] }
   | { readonly kind: "trickBest"; readonly tricks: readonly TallyTrickId[] }
-  | { readonly kind: "landing"; readonly key: string }
+  | { readonly kind: "landingHas"; readonly parts: readonly { readonly id: TallyTrickId; readonly count: number }[] }
+  | { readonly kind: "distinctTricks" }
   | { readonly kind: "landings" }
   | { readonly kind: "cleanLandings" }
-  | { readonly kind: "comboMultiplier" }
   | { readonly kind: "comboLinks" }
   | { readonly kind: "bigAirs" }
   | { readonly kind: "grinds"; readonly obstacles?: readonly ObstacleType[] }
   | { readonly kind: "biome"; readonly biome: BiomeId }
-  | { readonly kind: "revives" }
   | { readonly kind: "score" };
 
 /** One mission in the pool. */
@@ -82,6 +82,10 @@ export type MissionSlots = readonly [MissionSlot, MissionSlot, MissionSlot];
 export interface MissionsState {
   readonly version: 1;
   readonly active: MissionSlots;
+  /** Missions skipped since the pool last recycled; not offered again until it does. */
+  readonly skippedIds: readonly string[];
+  /** Id of the last run that was settled, so settling the same run twice changes nothing. */
+  readonly lastSettledRunId: string | null;
   /** Missions completed since the pool last recycled; they are not offered again until it does. */
   readonly completedIds: readonly string[];
   /** Missions completed over the whole lifetime; drives the difficulty ramp (survives pool recycling). */

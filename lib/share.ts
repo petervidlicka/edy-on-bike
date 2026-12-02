@@ -2,11 +2,12 @@
  * Sharing with a fallback chain: the native share sheet in the Capacitor app, the Web
  * Share API in browsers that have it, and a clipboard copy of the link otherwise. A
  * payload may also carry an image (the run card): browsers share it as a file or save it
- * as a download; the app shares the text and link only until a file plugin is added. The
+ * as a download; the app writes it to the cache directory and shares the file. The
  * decision logic takes its environment as an argument so it can be tested without a
- * DOM; `share()` wires in the real one. The plugin is imported lazily like haptics.
+ * DOM; `share()` wires in the real one. The plugins are imported lazily like haptics.
  */
 import { isNative } from "./platform";
+import { blobToBase64 } from "./base64";
 
 /** An image to share alongside the text (the run card). */
 export interface ShareImage {
@@ -22,7 +23,8 @@ export interface SharePayload {
   url?: string;
   /**
    * Optional picture. Browsers share it as a file, or download it when they can't; the
-   * native app shares the text and URL only (the file plugin isn't installed yet).
+   * native app shares it as a file from the cache directory, and falls back to text and
+   * URL only if that fails.
    */
   image?: ShareImage;
 }
@@ -49,6 +51,10 @@ export interface ShareEnv {
   isNative: () => boolean;
   /** Opens the native sheet via the Capacitor plugin. */
   nativeShare: (payload: TextSharePayload) => Promise<void>;
+  /** Writes the image to the app's cache directory and resolves with its `file://` URI. */
+  writeNativeImage?: (image: ShareImage) => Promise<string>;
+  /** Opens the native sheet with a file attached (plus the payload's text and link). */
+  nativeShareFile?: (payload: TextSharePayload, fileUri: string) => Promise<void>;
   /** Web Share API, or undefined where the browser lacks it. Receives the image, if any. */
   webShare?: (payload: SharePayload) => Promise<void>;
   /** Clipboard write, or undefined where unavailable (insecure contexts). */
@@ -117,13 +123,24 @@ async function tryClipboard(payload: TextSharePayload, env: ShareEnv): Promise<"
 /**
  * Image shares. Browser with file sharing: the file goes through the share sheet, and a
  * failure there is reported as such (never turned into a surprise download); an expired
- * tap is "needsTap". Browser without file sharing: a download. The native app has no
- * file plugin, so it shares the text and link without the picture. When there is no
- * share route at all, the text clipboard is the last resort.
+ * tap is "needsTap". Browser without file sharing: a download. Native app: the file goes
+ * through the share sheet; if writing it or sharing it fails (not a cancel), it logs and
+ * shares the text and link, so an image share is never worse than a text one. When there
+ * is no share route at all, the text clipboard is the last resort.
  */
 async function shareImage(payload: SharePayload, image: ShareImage, env: ShareEnv): Promise<ShareResult> {
   const textOnly = withoutImage(payload);
   if (env.isNative()) {
+    if (env.writeNativeImage && env.nativeShareFile) {
+      try {
+        const uri = await env.writeNativeImage(image);
+        await env.nativeShareFile(textOnly, uri);
+        return "shared";
+      } catch (error) {
+        if (isSilentDismissal(error, true)) return "cancelled";
+        console.error("[share] Sharing the image file failed, sharing the text instead", error);
+      }
+    }
     const result = await trySheet(env.nativeShare, textOnly, true);
     if (result) return result;
   } else {
@@ -177,6 +194,25 @@ async function nativeShare(payload: TextSharePayload): Promise<void> {
   await Share.share({ ...payload, dialogTitle: payload.title });
 }
 
+/** Fixed name, overwritten by each share: the cache holds at most one run card. */
+const NATIVE_IMAGE_PATH = "edy-on-bike-run.png";
+
+/** Writes the PNG into the cache directory (no storage permission needed) and returns its file URI. */
+async function writeNativeImage(image: ShareImage): Promise<string> {
+  const { Filesystem, Directory } = await import("@capacitor/filesystem");
+  const { uri } = await Filesystem.writeFile({
+    path: NATIVE_IMAGE_PATH,
+    data: await blobToBase64(image.blob),
+    directory: Directory.Cache,
+  });
+  return uri;
+}
+
+async function nativeShareFile(payload: TextSharePayload, fileUri: string): Promise<void> {
+  const { Share } = await import("@capacitor/share");
+  await Share.share({ ...payload, files: [fileUri], dialogTitle: payload.title });
+}
+
 /** Turns a payload into `navigator.share` data, attaching the image as a file when there is one. */
 function toShareData({ title, text, url, image }: SharePayload): ShareData {
   const data: ShareData = { title, text, url };
@@ -216,6 +252,8 @@ export function share(payload: SharePayload): Promise<ShareResult> {
   return shareWith(payload, {
     isNative,
     nativeShare,
+    writeNativeImage,
+    nativeShareFile,
     webShare: canWebShare ? (p) => navigator.share(toShareData(p)) : undefined,
     copyText: canCopy ? (t) => navigator.clipboard.writeText(t) : undefined,
     canShareImage:

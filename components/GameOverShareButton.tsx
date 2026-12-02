@@ -10,7 +10,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RunStats } from "@/game/RunStats";
 import type { SkinDefinition } from "@/game/types";
-import { isNative } from "@/lib/platform";
 import { share, type ShareImage, type ShareResult } from "@/lib/share";
 import { buildRunCard, type RunCardContent } from "@/lib/runCard";
 import { renderRunCard } from "@/lib/renderRunCard";
@@ -102,14 +101,6 @@ export function GameOverShareButton({ score, bestScore, skin, runStats, locked }
     const content = buildRunCard({ score, bestScore, skin, runStats });
     busyRef.current = true;
     setStatus("working");
-
-    // The app can't send the picture yet, so skip drawing it and share the text and link
-    if (isNative()) {
-      const result = await share({ title: content.shareTitle, text: content.shareText, url: content.shareUrl });
-      busyRef.current = false;
-      if (!unmountedRef.current) setStatus(result === "cancelled" ? "idle" : result);
-      return;
-    }
 
     let blob: Blob;
     try {

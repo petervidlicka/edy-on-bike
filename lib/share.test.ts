@@ -168,7 +168,59 @@ describe("shareWith an image", () => {
     expect(await shareWith(withImage, env({ webShare: undefined, copyText: undefined }))).toBe("failed");
   });
 
-  it("shares text and link without the image in the native app", async () => {
+  describe("in the native app", () => {
+    const text = { title: withImage.title, text: withImage.text, url: withImage.url };
+    const nativeEnv = (overrides: Partial<ShareEnv> = {}) =>
+      env({
+        isNative: () => true,
+        writeNativeImage: vi.fn().mockResolvedValue("file:///cache/edy-on-bike-run.png"),
+        nativeShareFile: vi.fn().mockResolvedValue(undefined),
+        downloadImage: vi.fn(),
+        ...overrides,
+      });
+
+    it("writes the image and shares the file with the text and link", async () => {
+      const e = nativeEnv();
+      expect(await shareWith(withImage, e)).toBe("shared");
+      expect(e.writeNativeImage).toHaveBeenCalledWith(image);
+      expect(e.nativeShareFile).toHaveBeenCalledWith(text, "file:///cache/edy-on-bike-run.png");
+      expect(e.nativeShare).not.toHaveBeenCalled();
+      expect(e.downloadImage).not.toHaveBeenCalled();
+    });
+
+    it("falls back to the text share when writing the file fails", async () => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      const e = nativeEnv({ writeNativeImage: vi.fn().mockRejectedValue(new Error("disk full")) });
+      expect(await shareWith(withImage, e)).toBe("shared");
+      expect(e.nativeShareFile).not.toHaveBeenCalled();
+      expect(e.nativeShare).toHaveBeenCalledWith(text);
+      expect(logged).toHaveBeenCalled();
+    });
+
+    it("falls back to the text share when the file share fails for real", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const e = nativeEnv({ nativeShareFile: vi.fn().mockRejectedValue(new Error("Error sharing item")) });
+      expect(await shareWith(withImage, e)).toBe("shared");
+      expect(e.nativeShare).toHaveBeenCalledWith(text);
+    });
+
+    it("treats a dismissed file sheet as cancelled, with no text fallback", async () => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      const e = nativeEnv({ nativeShareFile: vi.fn().mockRejectedValue(new Error("Share canceled")) });
+      expect(await shareWith(withImage, e)).toBe("cancelled");
+      expect(e.nativeShare).not.toHaveBeenCalled();
+      expect(logged).not.toHaveBeenCalled();
+    });
+
+    it("leaves text-only shares on the plain native sheet", async () => {
+      const e = nativeEnv();
+      expect(await shareWith(payload, e)).toBe("shared");
+      expect(e.writeNativeImage).not.toHaveBeenCalled();
+      expect(e.nativeShare).toHaveBeenCalledWith(payload);
+    });
+  });
+
+  it("shares text and link when the native file hooks are missing", async () => {
     const e = env({ isNative: () => true, downloadImage: vi.fn() });
     expect(await shareWith(withImage, e)).toBe("shared");
     expect(e.nativeShare).toHaveBeenCalledWith({ title: withImage.title, text: withImage.text, url: withImage.url });

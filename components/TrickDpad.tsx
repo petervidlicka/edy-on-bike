@@ -19,11 +19,23 @@ const ARM_RADIUS: Record<DpadArm, string> = {
   right: `0 ${radius.md} ${radius.md} 0`,
 };
 
-/** Fill shared by the arms and the hub, so the pad reads as one piece. The value comes from `app/globals.css`, where short screens get a more transparent fill. */
-const DPAD_FILL = "var(--dpad-fill)";
+/**
+ * Fill shared by the arms and the hub, so the pad reads as one piece.
+ * Set in `app/globals.css`, where short screens get a more transparent fill.
+ */
+const DPAD_FILL = "var(--dpad-fill, rgba(255,255,255,0.8))";
 
-/** One grid cell; 58px normally, 48px on short screens (set in `app/globals.css`), never below the 44px touch-target minimum. */
-const DPAD_CELL = "var(--dpad-cell)";
+/**
+ * One grid cell. Set in `app/globals.css`, where short screens get a smaller cell.
+ * A cell never goes below the 44px touch-target minimum.
+ */
+const DPAD_CELL = "var(--dpad-cell, 58px)";
+
+/**
+ * Label size. Smaller on short screens so the longest label fits the smaller button.
+ * Values live in `app/globals.css`.
+ */
+const DPAD_LABEL = "var(--dpad-label, 11px)";
 
 /** One arm of the touch D-pad: big enough to hit mid-jump, labelled so the move is clear without knowing the arrow keys. */
 const trickBtnStyle: CSSProperties = {
@@ -74,7 +86,7 @@ function TrickButton({ arm, label, title, icon, onPress }: TrickButtonProps) {
       <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
         <path d={icon} />
       </svg>
-      <span style={{ fontSize: "11px", fontWeight: 800, lineHeight: 1, pointerEvents: "none" }}>{label}</span>
+      <span style={{ fontSize: DPAD_LABEL, fontWeight: 800, lineHeight: 1, whiteSpace: "nowrap", pointerEvents: "none" }}>{label}</span>
     </button>
   );
 }

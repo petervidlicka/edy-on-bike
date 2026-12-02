@@ -97,6 +97,9 @@ export class HtmlAudioMusicPlayer implements MusicController {
     return audio;
   }
 
+  /** No-op: elements do not lose their playback to a refused context resume. */
+  retry(): void {}
+
   /** No-op: an <audio> element streams, so there is nothing to warm up. */
   preload(): void {}
 

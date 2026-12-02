@@ -22,6 +22,8 @@ const AUSTRIA = "/music-austria.mp3";
 const TOKYO = "/music-tokyo.m4a";
 const TRACK_SECONDS = 90;
 const BUS_VOLUME = 0.45;
+/** Time that passes in startPlaying so the music start has faded in (the player fades in over 50 ms). */
+const SETTLE_MS = 100;
 
 interface GainEvent {
   kind: "set" | "ramp";
@@ -114,7 +116,26 @@ class FakeContext implements MusicContext {
   resumeMode: "resolve" | "reject" | "pending" = "resolve";
   private pendingResume: (() => void) | null = null;
 
-  constructor(private readonly urlOfBytes: WeakMap<ArrayBuffer, string>) {}
+  private readonly listeners = new Set<() => void>();
+
+  addEventListener(_type: "statechange", listener: () => void): void {
+    this.listeners.add(listener);
+  }
+
+  removeEventListener(_type: "statechange", listener: () => void): void {
+    this.listeners.delete(listener);
+  }
+
+  /** Changes the state the way the browser does, notifying listeners. */
+  setState(state: string): void {
+    if (this.state === state) return;
+    this.state = state;
+    for (const listener of [...this.listeners]) listener();
+  }
+
+  get listenerCount(): number {
+    return this.listeners.size;
+  }
 
   resume(): Promise<void> {
     this.resumeCalls++;
@@ -122,12 +143,12 @@ class FakeContext implements MusicContext {
     if (this.resumeMode === "pending") {
       return new Promise((resolve) => {
         this.pendingResume = () => {
-          this.state = "running";
+          this.setState("running");
           resolve();
         };
       });
     }
-    this.state = "running";
+    this.setState("running");
     return Promise.resolve();
   }
 
@@ -135,8 +156,10 @@ class FakeContext implements MusicContext {
     this.pendingResume?.();
   }
 
+  /** Reads the track named in the bytes, then detaches them like the real decoder does. */
   decodeAudioData(bytes: ArrayBuffer): Promise<MusicBuffer> {
-    const url = this.urlOfBytes.get(bytes) ?? "unknown";
+    const url = new TextDecoder().decode(bytes);
+    structuredClone(bytes, { transfer: [bytes] });
     return new Promise((resolve, reject) => {
       const decode: PendingDecode = {
         url,
@@ -182,8 +205,9 @@ interface Timer {
 
 /** The fake audio environment plus helpers to drive and inspect it. */
 class Harness implements MusicAudioEnv {
-  private readonly urlOfBytes = new WeakMap<ArrayBuffer, string>();
-  readonly ctx = new FakeContext(this.urlOfBytes);
+  readonly ctx = new FakeContext();
+  /** Wall-clock time for timers, in ms; advances with the audio clock unless a test freezes the latter. */
+  wallMs = 0;
   readonly fetches: PendingFetch[] = [];
   readonly timers: Timer[] = [];
   contextRequests = 0;
@@ -204,9 +228,7 @@ class Harness implements MusicAudioEnv {
         aborted: false,
         resolve: () => {
           fetch.settled = true;
-          const bytes = new ArrayBuffer(8);
-          this.urlOfBytes.set(bytes, url);
-          resolve(bytes);
+          resolve(new TextEncoder().encode(url).buffer);
         },
         reject: (error) => {
           fetch.settled = true;
@@ -223,7 +245,7 @@ class Harness implements MusicAudioEnv {
   }
 
   setTimer(fn: () => void, ms: number): () => void {
-    const timer: Timer = { at: this.ctx.currentTime * 1000 + ms, fn, cancelled: false };
+    const timer: Timer = { at: this.wallMs + ms, fn, cancelled: false };
     this.timers.push(timer);
     return () => {
       timer.cancelled = true;
@@ -254,20 +276,26 @@ class Harness implements MusicAudioEnv {
   }
 
   /** Moves the audio clock forward, firing due timers on the way. */
-  async advance(ms: number): Promise<void> {
-    const target = this.ctx.currentTime * 1000 + ms;
+  async advance(ms: number, { freezeAudioClock = false } = {}): Promise<void> {
+    const target = this.wallMs + ms;
     for (;;) {
       const due = this.timers
         .filter((timer) => !timer.cancelled && timer.at <= target)
         .sort((a, b) => a.at - b.at)[0];
       if (!due) break;
-      this.ctx.currentTime = Math.max(this.ctx.currentTime, due.at / 1000);
+      if (!freezeAudioClock) this.ctx.currentTime += Math.max(0, due.at - this.wallMs) / 1000;
+      this.wallMs = Math.max(this.wallMs, due.at);
       due.cancelled = true;
+      this.firedTimers++;
       due.fn();
     }
-    this.ctx.currentTime = target / 1000;
+    if (!freezeAudioClock) this.ctx.currentTime += (target - this.wallMs) / 1000;
+    this.wallMs = target;
     await flush();
   }
+
+  /** Timers that have fired so far. */
+  firedTimers = 0;
 
   get pendingTimers(): number {
     return this.timers.filter((timer) => !timer.cancelled).length;
@@ -299,6 +327,7 @@ class Harness implements MusicAudioEnv {
     player.start();
     await flush();
     await this.resolve(track);
+    await this.advance(SETTLE_MS); // past the short fade-in
   }
 }
 
@@ -401,7 +430,7 @@ describe("MusicPlayer", () => {
       music.setMuted(false);
       await flush();
 
-      expect(env.lastSource.starts[0].offset).toBeCloseTo(12);
+      expect(env.lastSource.starts[0].offset).toBeCloseTo(12.1);
     });
 
     it("plays the new track from the start after a biome change while muted", async () => {
@@ -426,6 +455,7 @@ describe("MusicPlayer", () => {
       music.setMuted(true);
       music.setMuted(false);
       await flush();
+      await env.advance(100);
 
       expect(env.levelOf(env.lastSource)).toBeCloseTo(BUS_VOLUME * 0.5);
     });
@@ -459,7 +489,7 @@ describe("MusicPlayer", () => {
       await flush();
 
       expect(env.lastSource.sounding).toBe(true);
-      expect(env.lastSource.starts[0].offset).toBeCloseTo(12);
+      expect(env.lastSource.starts[0].offset).toBeCloseTo(12.1);
     });
 
     it("wraps the position around the loop point", async () => {
@@ -469,7 +499,7 @@ describe("MusicPlayer", () => {
       music.resume();
       await flush();
 
-      expect(env.lastSource.starts[0].offset).toBeCloseTo(10);
+      expect(env.lastSource.starts[0].offset).toBeCloseTo(10.1);
     });
 
     it("keeps a duck across pause and resume", async () => {
@@ -478,6 +508,7 @@ describe("MusicPlayer", () => {
       music.pause();
       music.resume();
       await flush();
+      await env.advance(100);
 
       expect(env.levelOf(env.lastSource)).toBeCloseTo(BUS_VOLUME * 0.5);
     });
@@ -561,7 +592,7 @@ describe("MusicPlayer", () => {
       await env.resolve(DUBAI);
 
       const [first] = (env.lastSource.outputs[0] as FakeGain).gain.events;
-      expect(first).toEqual({ kind: "set", value: 0, time: 0 });
+      expect(first).toEqual({ kind: "set", value: 0, time: expect.any(Number) });
     });
 
     it("fades the old track out on time even when the new one is still decoding, and fades it in when ready", async () => {
@@ -718,21 +749,75 @@ describe("MusicPlayer", () => {
       expect(env.fetchesOf(DUBAI)).toHaveLength(2);
     });
 
-    it("keeps the default track decoded across biome changes and resets", async () => {
+    it("releases the default track once the crossfade away from it finishes, and decodes it again from the kept bytes for the lap back", async () => {
       await env.startPlaying(music);
       music.crossfadeTo(DUBAI, 3000);
       await env.resolve(DUBAI);
       await env.advance(3000);
-      music.crossfadeTo(SUBURBAN, 3000); // the lap back to the suburbs
+
+      music.preload(SUBURBAN); // the lap-back preload
       await flush();
+      expect(env.decodesOf(SUBURBAN)).toHaveLength(2);
+      expect(env.fetchesOf(SUBURBAN)).toHaveLength(1); // no network
+      await env.resolve(SUBURBAN);
+      music.crossfadeTo(SUBURBAN, 3000);
+      await flush();
+      expect(env.decodesOf(SUBURBAN)).toHaveLength(2);
       expect(env.soundingSources).toHaveLength(2);
+    });
+
+    it("decodes the default track ahead when the run stops, so a restart plays at once without the network", async () => {
+      await env.startPlaying(music);
+      music.crossfadeTo(DUBAI, 3000);
+      await env.resolve(DUBAI);
+      await env.advance(3000);
+
+      music.stop(); // crash: the game-over screen hides the decode
+      await flush();
+      expect(env.decodesOf(SUBURBAN)).toHaveLength(2);
+      await env.resolve(SUBURBAN);
 
       music.reset();
       music.start();
-      await flush();
+      await flush(); // no further decode to wait for
       expect(env.soundingSources).toHaveLength(1);
       expect(env.fetchesOf(SUBURBAN)).toHaveLength(1);
+      expect(env.decodesOf(SUBURBAN)).toHaveLength(2);
+    });
+
+    it("shares the decode in flight when the restart comes before the pre-decode has finished", async () => {
+      await env.startPlaying(music);
+      music.crossfadeTo(DUBAI, 3000);
+      await env.resolve(DUBAI);
+      await env.advance(3000);
+      music.stop();
+      music.reset();
+      music.start();
+      await flush();
+      expect(env.soundingSources).toHaveLength(0);
+
+      await env.resolve(SUBURBAN);
+      expect(env.soundingSources).toHaveLength(1);
+      expect(env.decodesOf(SUBURBAN)).toHaveLength(2);
+      expect(env.fetchesOf(SUBURBAN)).toHaveLength(1);
+    });
+
+    it("does not pre-decode the default track while a next track is held for a revive", async () => {
+      await env.startPlaying(music);
+      music.crossfadeTo(DUBAI, 3000);
+      await env.resolve(DUBAI);
+      await env.advance(3000);
+      music.preload(AUSTRIA);
+      await env.resolve(AUSTRIA);
+
+      music.stop();
+      await flush();
       expect(env.decodesOf(SUBURBAN)).toHaveLength(1);
+    });
+
+    it("never creates a context just to pre-decode", () => {
+      music.stop();
+      expect(env.contextRequests).toBe(0);
     });
 
     it("releases the outgoing track after the crossfade and a preload it does not need", async () => {
@@ -947,8 +1032,11 @@ describe("MusicPlayer", () => {
 
       music.start();
       await flush();
+      await env.resolve(SUBURBAN); // the default track is decoded again from the kept bytes
+      await env.advance(100);
       expect(env.soundingSources).toHaveLength(1);
       expect(env.decodesOf(DUBAI)).toHaveLength(1);
+      expect(env.fetchesOf(SUBURBAN)).toHaveLength(1);
       expect(env.levelOf(env.lastSource)).toBeCloseTo(BUS_VOLUME);
     });
 
@@ -963,6 +1051,8 @@ describe("MusicPlayer", () => {
 
       music.start();
       await flush();
+      await env.resolve(SUBURBAN);
+      await env.advance(100);
       expect(env.soundingSources).toHaveLength(1);
       expect(env.lastSource.starts[0].offset).toBe(0);
       expect(env.levelOf(env.lastSource)).toBeCloseTo(BUS_VOLUME);
@@ -1078,6 +1168,187 @@ describe("MusicPlayer", () => {
       music.duck(0.5, 100);
       await env.startPlaying(music);
       expect(env.levelOf(env.lastSource)).toBeCloseTo(BUS_VOLUME * 0.5);
+    });
+  });
+
+  describe("restart fade-in", () => {
+    it("fades the music in over a short time when it restarts mid-waveform", async () => {
+      await env.startPlaying(music);
+      await env.advance(5000);
+      music.pause();
+      music.resume();
+      await flush();
+
+      expect(env.levelOf(env.lastSource)).toBeCloseTo(0);
+      await env.advance(25);
+      expect(env.levelOf(env.lastSource)).toBeCloseTo(BUS_VOLUME * 0.5);
+      await env.advance(25);
+      expect(env.levelOf(env.lastSource)).toBeCloseTo(BUS_VOLUME);
+    });
+
+    it("fades in after an unmute as well", async () => {
+      await env.startPlaying(music);
+      music.setMuted(true);
+      music.setMuted(false);
+      await flush();
+      expect(env.levelOf(env.lastSource)).toBeCloseTo(0);
+    });
+  });
+
+  describe("retry after an interruption", () => {
+    it("brings the music back at the right position when the context runs again, without a mute toggle", async () => {
+      await env.startPlaying(music);
+      await env.advance(10_000);
+      env.ctx.setState("interrupted");
+      music.pause();
+      env.ctx.resumeMode = "reject";
+      music.resume(); // refused while the interruption lasts
+      await flush();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(env.soundingSources).toHaveLength(0);
+
+      env.ctx.setState("running"); // a later tap resumed the context
+      await flush();
+
+      expect(env.soundingSources).toHaveLength(1);
+      expect(env.lastSource.starts[0].offset).toBeCloseTo(10.1);
+    });
+
+    it("retry() plays music that should be audible but is silent, and otherwise does nothing", async () => {
+      env.ctx.setState("suspended");
+      env.ctx.resumeMode = "reject";
+      await env.startPlaying(music);
+      expect(env.soundingSources).toHaveLength(0);
+
+      env.ctx.resumeMode = "resolve";
+      music.retry();
+      await flush();
+      expect(env.soundingSources).toHaveLength(1);
+
+      music.retry();
+      await flush();
+      expect(env.ctx.sources).toHaveLength(1);
+    });
+
+    it("does nothing when stopped, paused, muted or destroyed, or while a load is pending", async () => {
+      music.retry();
+      music.start();
+      await flush();
+      music.retry(); // the first track is still decoding
+      music.stop();
+      music.retry();
+      music.start();
+      music.pause();
+      music.retry();
+      music.resume();
+      music.setMuted(true);
+      music.retry();
+      music.destroy();
+      music.retry();
+      await env.resolve(SUBURBAN);
+      expect(env.ctx.sources).toHaveLength(0);
+    });
+
+    it("stops listening to the context on destroy", async () => {
+      await env.startPlaying(music);
+      expect(env.ctx.listenerCount).toBe(1);
+      music.destroy();
+      expect(env.ctx.listenerCount).toBe(0);
+    });
+  });
+
+  describe("timers and bounds", () => {
+    it("keeps a voice playing when the sweep timer fires before the audio clock reaches its stop time, without spinning", async () => {
+      await env.startPlaying(music);
+      const oldSource = env.lastSource;
+      music.crossfadeTo(DUBAI, 3000);
+      await env.resolve(DUBAI);
+      const firedBefore = env.firedTimers;
+
+      await env.advance(5000, { freezeAudioClock: true }); // an interruption froze the audio clock
+      expect(oldSource.stopped).toBe(false);
+      expect(env.firedTimers - firedBefore).toBeLessThanOrEqual(5000 / 50);
+      expect(env.pendingTimers).toBe(1);
+
+      await env.advance(3000); // the clock runs again
+      expect(oldSource.stopped).toBe(true);
+    });
+
+    it("keeps only a bounded number of fading-out voices after many quick crossfades", async () => {
+      await env.startPlaying(music);
+      const tracks = [DUBAI, AUSTRIA, TOKYO, SUBURBAN];
+      for (let i = 0; i < 12; i++) {
+        const track = tracks[i % tracks.length];
+        music.crossfadeTo(track === SUBURBAN && i === 3 ? "/music-extra.mp3" : track, 3000);
+        await flush();
+        for (const fetch of env.fetches) if (!fetch.settled && !fetch.aborted) fetch.resolve();
+        await flush();
+        for (const decode of env.ctx.decodes) if (!decode.settled) decode.resolve(TRACK_SECONDS);
+        await flush();
+      }
+      expect(env.soundingSources.length).toBeLessThanOrEqual(5);
+    });
+
+    it("aborts the earlier load when a second preload replaces it", async () => {
+      await env.startPlaying(music);
+      music.preload(DUBAI);
+      music.preload(AUSTRIA);
+
+      expect(env.fetchesOf(DUBAI)[0].aborted).toBe(true);
+      expect(env.fetchesOf(AUSTRIA)[0].aborted).toBe(false);
+    });
+
+    it("leaves the announced next track alone when asked for the track that is already current", async () => {
+      await env.startPlaying(music);
+      music.preload(DUBAI);
+      await env.resolve(DUBAI);
+      music.setMuted(true);
+      music.crossfadeTo(SUBURBAN, 3000); // already current: no rewind, nothing cleared
+      music.setMuted(false);
+      await env.advance(100);
+      music.crossfadeTo(DUBAI, 3000);
+      await flush();
+
+      expect(env.decodesOf(DUBAI)).toHaveLength(1);
+      expect(env.soundingSources).toHaveLength(2);
+    });
+
+    it("shares a decode that was already running when its track is wanted again", async () => {
+      await env.startPlaying(music);
+      music.crossfadeTo(DUBAI, 3000);
+      env.fetchesOf(DUBAI)[0].resolve();
+      await flush(); // dubai is now decoding
+      music.crossfadeTo(AUSTRIA, 3000);
+      music.crossfadeTo(DUBAI, 3000);
+      await flush();
+
+      expect(env.decodesOf(DUBAI)).toHaveLength(1);
+      await env.resolve(DUBAI);
+      expect(env.lastSource.sounding).toBe(true);
+    });
+
+    it("does not fetch the default track again after destroy", async () => {
+      music.start();
+      await flush();
+      music.destroy(); // aborts the prefetch the load is waiting on
+      await flush();
+      expect(env.fetchesOf(SUBURBAN)).toHaveLength(1);
+    });
+  });
+
+  describe("prefetch option", () => {
+    it("does not fetch anything at creation when prefetching is off", () => {
+      const quiet = new Harness();
+      new MusicPlayer(quiet, { prefetchDefaultTrack: false });
+      expect(quiet.fetches).toHaveLength(0);
+    });
+
+    it("fetches the default track on first use when prefetching was off, and keeps its bytes", async () => {
+      const quiet = new Harness();
+      const player = new MusicPlayer(quiet, { prefetchDefaultTrack: false });
+      await quiet.startPlaying(player);
+      expect(quiet.fetchesOf(SUBURBAN)).toHaveLength(1);
+      expect(quiet.soundingSources).toHaveLength(1);
     });
   });
 });

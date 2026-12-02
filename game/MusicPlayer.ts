@@ -7,13 +7,17 @@
  * GainNode (base volume x duck level) -> destination. All fades are scheduled on the audio
  * clock; the only timer is the one that stops faded-out tracks.
  *
- * Memory: a decoded track is large (seconds x sample rate x 2 channels x 4 bytes, so about
- * 35 MB for a 90 s track at 48 kHz, about 57 MB for today's suburban file). Decoded buffers
- * kept: the default track (every run starts on it, so a restart or the lap back to the
- * suburbs needs no decode), the playing track and the announced next one. That is at most
- * three tracks (about 105 MB with the planned 90 s tracks) plus the outgoing one's source
- * until its crossfade ends. A track nobody wants any more has its fetch aborted and is
- * never decoded.
+ * Memory: a decoded track is seconds x 48 kHz x 2 channels x 4 bytes = 0.384 MB per second
+ * (iOS decodes at the context's rate, typically 48 kHz). Only the playing track and the
+ * announced next one stay decoded; the outgoing track's buffer is freed when its fade ends.
+ * The default track's compressed bytes (a few MB) are kept for the player's lifetime, so a
+ * restart or the lap back to the suburbs decodes again without the network. Peak decoded
+ * memory is current + next, at the tokyo -> suburban lap:
+ * - today's files (suburban ~148 s = 57 MB, tokyo ~315 s = 121 MB): about 178 MB
+ * - 90 s files (34.6 MB each): about 69 MB
+ * While stopped, the default track is decoded ahead (when no next track is held) so a
+ * restart starts at once: current + default, at most about 178 MB / 69 MB as well.
+ * A track nobody wants any more has its fetch aborted and is never decoded.
  */
 import {
   DEFAULT_TRACK,
@@ -32,6 +36,12 @@ const LATE_FADE_IN_S = 0.25;
 const SUPERSEDE_FADE_S = 0.08;
 /** Slack when comparing a stop time with the audio clock. */
 const CLOCK_EPSILON_S = 0.005;
+/** Fade-in when music (re)starts mid-waveform on resume, unmute or revive: avoids a click. */
+const RESTART_FADE_S = 0.05;
+/** The sweep timer never re-arms sooner than this, so a frozen audio clock cannot make it spin. */
+const MIN_SWEEP_MS = 60;
+/** Most fading-out voices kept alive at once; older ones (silent by then) are stopped. */
+const MAX_RETIRING = 3;
 
 /** A linear gain ramp, tracked so the level at any instant is known without reading AudioParam.value. */
 interface Ramp {
@@ -66,6 +76,17 @@ interface Voice {
 interface PendingLoad {
   readonly promise: Promise<MusicBuffer | null>;
   readonly controller: AbortController;
+  /** True once the bytes are being decoded: that cannot be cancelled, so it is left to finish and be shared. */
+  readonly isDecoding: () => boolean;
+}
+
+/** Options for {@link MusicPlayer}. */
+export interface MusicPlayerOptions {
+  /**
+   * Fetch the default track's bytes when the player is created (no decode, no context), so
+   * the first run only pays for the decode. Only enable it for a player that will play.
+   */
+  prefetchDefaultTrack?: boolean;
 }
 
 /** A context that is running together with the decoded track to play on it. */
@@ -114,18 +135,26 @@ export class MusicPlayer implements MusicController {
   private readonly buffers = new Map<string, MusicBuffer>();
   private readonly loads = new Map<string, PendingLoad>();
   /**
-   * Encoded bytes of the default track, fetched at construction so the first run only pays
-   * for the decode. Single use: decoding consumes (detaches) them and the reference is
-   * dropped as soon as they are taken.
+   * Encoded bytes of the default track (prefetched, or kept from the first load), held for
+   * the player's lifetime so it can be decoded again without the network. decodeAudioData
+   * detaches its input, so every decode gets a copy.
    */
   private defaultBytes: Promise<ArrayBuffer | null> | null = null;
+  /** Track decoded ahead while stopped (the default one), kept until the next start. */
+  private warmTrack: string | null = null;
+  /** Number of play attempts currently preparing (decode, resume); retry() waits for them. */
+  private inflight = 0;
   private readonly prefetchController = new AbortController();
 
   /**
    * @param env - Audio context, fetcher and timers; injected so tests can fake Web Audio.
+   * @param options - Whether to prefetch the default track.
    */
-  constructor(private readonly env: MusicAudioEnv) {
-    this.prefetchDefaultTrack();
+  constructor(
+    private readonly env: MusicAudioEnv,
+    options: MusicPlayerOptions = {},
+  ) {
+    if (options.prefetchDefaultTrack ?? true) this.prefetchDefaultTrack();
   }
 
   private audible(): boolean {
@@ -138,6 +167,8 @@ export class MusicPlayer implements MusicController {
     this.playing = true;
     this.paused = false;
     this.position = 0;
+    this.warmTrack = null;
+    this.pruneLoads();
     if (this.muted) return;
     this.playCurrent();
   }
@@ -153,6 +184,17 @@ export class MusicPlayer implements MusicController {
     this.killVoices();
     this.position = 0;
     this.pruneLoads();
+    this.warmUpRestart();
+  }
+
+  /**
+   * Plays the music again if it should be audible but is silent: nothing sounding, nothing
+   * loading, e.g. after a refused resume() during an interruption. Follows the normal play
+   * path, so the epoch guard applies; does nothing when stopped, paused, muted or destroyed.
+   */
+  retry(): void {
+    if (this.destroyed || !this.audible() || this.active || this.inflight > 0) return;
+    this.playCurrent();
   }
 
   /**
@@ -195,12 +237,11 @@ export class MusicPlayer implements MusicController {
    * @param durationMs - Length of the crossfade.
    */
   crossfadeTo(track: string, durationMs = 3000): void {
-    if (this.destroyed) return;
+    if (this.destroyed || track === this.currentTrack) return;
     if (!this.audible()) {
       this.switchTrack(track);
       return;
     }
-    if (track === this.currentTrack) return;
     const token = ++this.epoch;
     const ctx = this.ctx;
     const now = ctx ? ctx.currentTime : 0;
@@ -229,6 +270,7 @@ export class MusicPlayer implements MusicController {
   preload(track: string): void {
     if (this.destroyed || !this.playing || this.muted || track === this.currentTrack) return;
     this.nextTrack = track;
+    this.pruneLoads(); // an earlier announced track that is replaced is aborted and released
     const ctx = this.contextOrWarn(track);
     if (ctx) void this.loadTrack(track, ctx);
   }
@@ -278,6 +320,8 @@ export class MusicPlayer implements MusicController {
     this.bus?.disconnect();
     this.bus = null;
     this.buffers.clear();
+    this.ctx?.removeEventListener("statechange", this.onStateChange);
+    this.ctx = null;
   }
 
   // ── Track and buffer bookkeeping ──
@@ -291,9 +335,21 @@ export class MusicPlayer implements MusicController {
     this.pruneLoads();
   }
 
-  /** The default track stays decoded for restarts; otherwise only the current and the next. */
+  /** Only the current track, the announced next one and the restart warm-up stay decoded. */
   private isWanted(track: string): boolean {
-    return !this.destroyed && (track === DEFAULT_TRACK || track === this.currentTrack || track === this.nextTrack);
+    return !this.destroyed && (track === this.currentTrack || track === this.nextTrack || track === this.warmTrack);
+  }
+
+  /**
+   * While stopped (the game-over screen), decodes the default track from its kept bytes so a
+   * restart plays at once. Skipped when a next track is being held for a revive (memory), and
+   * when no context exists yet (a context is never created just to pre-decode).
+   */
+  private warmUpRestart(): void {
+    if (this.destroyed || !this.ctx) return;
+    if (this.nextTrack !== null && this.nextTrack !== DEFAULT_TRACK) return;
+    if (this.currentTrack !== DEFAULT_TRACK) this.warmTrack = DEFAULT_TRACK;
+    void this.loadTrack(DEFAULT_TRACK, this.ctx);
   }
 
   /** Releases decoded tracks nobody wants and aborts loads that are no longer needed. */
@@ -302,7 +358,7 @@ export class MusicPlayer implements MusicController {
       if (!this.isWanted(track)) this.buffers.delete(track);
     }
     for (const [track, load] of [...this.loads]) {
-      if (this.isWanted(track)) continue;
+      if (this.isWanted(track) || load.isDecoding()) continue;
       load.controller.abort();
       this.loads.delete(track);
     }
@@ -319,15 +375,18 @@ export class MusicPlayer implements MusicController {
     );
   }
 
-  /** The encoded bytes of a track: the prefetched ones for the default track, else a fresh fetch. */
+  /**
+   * The encoded bytes of a track. The default track's bytes are kept after the first fetch
+   * and handed out as copies (decoding detaches its input); other tracks are fetched each time.
+   */
   private async bytesFor(track: string, signal: AbortSignal): Promise<ArrayBuffer> {
-    if (track === DEFAULT_TRACK && this.defaultBytes) {
-      const prefetched = this.defaultBytes;
-      this.defaultBytes = null;
-      const bytes = await prefetched;
-      if (bytes) return bytes;
-    }
-    return this.env.fetchBytes(track, signal);
+    if (track !== DEFAULT_TRACK) return this.env.fetchBytes(track, signal);
+    const kept = this.defaultBytes ? await this.defaultBytes : null;
+    if (kept) return kept.slice(0);
+    if (signal.aborted || this.destroyed) throw new Error("load aborted");
+    const fetched = await this.env.fetchBytes(track, signal);
+    this.defaultBytes = Promise.resolve(fetched);
+    return fetched.slice(0);
   }
 
   /**
@@ -344,10 +403,12 @@ export class MusicPlayer implements MusicController {
 
     const controller = new AbortController();
     const { signal } = controller;
+    let decoding = false;
     const run = async (): Promise<MusicBuffer | null> => {
       try {
         const bytes = await this.bytesFor(track, signal);
         if (signal.aborted || !this.isWanted(track)) return null;
+        decoding = true;
         const buffer = await ctx.decodeAudioData(bytes);
         if (this.isWanted(track)) this.buffers.set(track, buffer);
         return buffer;
@@ -360,7 +421,7 @@ export class MusicPlayer implements MusicController {
       }
     };
     const promise = run();
-    this.loads.set(track, { promise, controller });
+    this.loads.set(track, { promise, controller, isDecoding: () => decoding });
     return promise;
   }
 
@@ -370,8 +431,13 @@ export class MusicPlayer implements MusicController {
   private contextOrWarn(track: string): MusicContext | null {
     if (this.destroyed) return null;
     try {
-      this.ctx = this.env.getContext();
-      return this.ctx;
+      const ctx = this.env.getContext();
+      if (ctx !== this.ctx) {
+        this.ctx?.removeEventListener("statechange", this.onStateChange);
+        ctx.addEventListener("statechange", this.onStateChange);
+        this.ctx = ctx;
+      }
+      return ctx;
     } catch (error) {
       console.warn(`[MusicPlayer] Cannot play music track "${track}": no audio context; continuing without it.`, error);
       return null;
@@ -407,14 +473,22 @@ export class MusicPlayer implements MusicController {
 
   /** Prepares `track`, then runs `begin` unless something newer happened meanwhile. Never rejects. */
   private async playWhenReady(track: string, token: number, begin: (ready: Ready) => void): Promise<void> {
-    const ready = await this.prepare(track);
-    if (!ready || token !== this.epoch) return;
+    this.inflight++;
     try {
+      const ready = await this.prepare(track);
+      if (!ready || token !== this.epoch) return;
       begin(ready);
     } catch (error) {
       console.warn(`[MusicPlayer] Cannot play music track "${track}"; continuing without it.`, error);
+    } finally {
+      this.inflight--;
     }
   }
+
+  /** Once the context runs again (e.g. after an interruption), plays music that should be audible. */
+  private readonly onStateChange = (): void => {
+    if (this.ctx?.state === "running") this.retry();
+  };
 
   /** Starts `currentTrack` at `position` once it is decoded and the context is running. */
   private playCurrent(): void {
@@ -422,7 +496,10 @@ export class MusicPlayer implements MusicController {
     const token = ++this.epoch;
     const offset = this.position;
     void this.playWhenReady(this.currentTrack, token, (ready) => {
-      this.active = this.createVoice(ready.ctx, ready.buffer, offset, 1);
+      // Mid-waveform start: a short fade-in avoids a click
+      const voice = this.createVoice(ready.ctx, ready.buffer, offset, 0);
+      this.fade(ready.ctx, voice, 1, ready.ctx.currentTime + RESTART_FADE_S);
+      this.active = voice;
     });
   }
 
@@ -493,6 +570,11 @@ export class MusicPlayer implements MusicController {
     this.fade(ctx, voice, 0, end);
     voice.stopAt = end;
     this.retiring.push(voice);
+    // Quick successive crossfades: the oldest are silent by now, so stop them instead of piling up
+    while (this.retiring.length > MAX_RETIRING) {
+      const oldest = this.retiring.shift();
+      if (oldest) this.stopVoice(oldest);
+    }
     this.armSweep();
   }
 
@@ -503,7 +585,7 @@ export class MusicPlayer implements MusicController {
     const ctx = this.ctx;
     if (!ctx || this.retiring.length === 0) return;
     const earliest = Math.min(...this.retiring.map((voice) => voice.stopAt));
-    const delayMs = Math.max(0, earliest - ctx.currentTime) * 1000;
+    const delayMs = Math.max(MIN_SWEEP_MS, (earliest - ctx.currentTime) * 1000);
     this.cancelSweep = this.env.setTimer(() => this.sweep(), delayMs);
   }
 

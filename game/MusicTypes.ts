@@ -37,6 +37,11 @@ export interface MusicController {
    */
   crossfadeTo(track: string, durationMs?: number): void;
   /**
+   * Plays the music again if it should be audible but silently is not, e.g. because a
+   * resume() was refused during an interruption. Safe to call at any time.
+   */
+  retry(): void;
+  /**
    * Warms up a track that will be needed soon, so the later crossfade starts without delay.
    * @param track - Public path of the upcoming track.
    */
@@ -91,6 +96,9 @@ export interface MusicContext {
   readonly state: string;
   readonly destination: MusicNode;
   resume(): Promise<void>;
+  /** Notifies when `state` changes (e.g. back to "running" after an interruption). */
+  addEventListener(type: "statechange", listener: () => void): void;
+  removeEventListener(type: "statechange", listener: () => void): void;
   /** Decodes compressed audio bytes. Detaches (consumes) the buffer it is given. */
   decodeAudioData(data: ArrayBuffer): Promise<MusicBuffer>;
   createGain(): MusicGainNode;

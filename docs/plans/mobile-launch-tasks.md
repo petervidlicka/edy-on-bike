@@ -180,7 +180,7 @@ Phase gate: playtest build; missions over several runs; invite link web → web 
 | PR | Branch | Plan | Scope | Build | Review | Lane | Depends on |
 |---|---|---|---|---|---|---|---|
 | 4.1 | `feature/privacy-page` | 14 | Static `/privacy` route describing what the leaderboard and multiplayer store. Text approved by Peter. | Haiku | check | E | — |
-| 4.2 | `feature/credits-modal` | 13.3 | About / Credits modal from the start screen: music and voice credits (ElevenLabs lines from 1.5 and 1.6), controls, privacy link. | Sonnet | Opus | C | 4.1, 1.5, 1.6 |
+| 4.2 | `feature/credits-modal` | 13.3 | About / Credits modal from the start screen: music credits from `docs/music-credits.md`, voice credits from `public/voice/CREDITS.md`, controls, privacy link. | Sonnet | Opus | C | 4.1, 1.5, 1.6 |
 | 4.3 | `chore/release-1.0` | 14 | Multiplayer host in `.env.capacitor`, version 1.0.0, `PLAN.md` and plan docs updated. | Haiku | check | E | all |
 
 Manual, with Peter: store screenshots and preview clip (the orchestrator can capture Simulator screenshots), TestFlight and Play internal test, store listings, removing the two untracked source audio files from the main checkout.
@@ -204,7 +204,7 @@ Written 2026-12-02 so that Phase 2 can be picked up in a fresh session without t
 
 - **`dev` contains** every Phase 1 code PR (1.1–1.4, 1.7, 1.8), the dependency upgrade and 2.1. Start every new branch from a freshly fetched `origin/dev`: agent worktrees can start on an older commit.
 - **Open PRs:** #103 (voice clips), #104 (big-air line) and #106 (music). They are independent and can merge in any order; the big-air line is only audible with both #103 and #104.
-- **Audio still to do:** the remaining 14 voice sets (1.6), and the credit lines for the two kept music tracks (needed for PR 4.2). These are asset-only and do not block Phase 2 code.
+- **Audio still to do:** the remaining 14 voice sets (1.6), and the open entry in `docs/music-credits.md` (needed for PR 4.2). These are asset-only and do not block Phase 2 code.
 - **Not done:** the Phase 1 device build. Nothing merged so far has been run on a real iPhone or Android phone, and nothing has been judged by ear in the game. If the device build turns up engine problems, fix those before 2.3 and 2.5, which build on the same files.
 
 ### Phase 2, in order

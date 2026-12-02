@@ -2,7 +2,7 @@
 
 **Goal:** Take Edy on Bike from `v0.2.0` (4 looping biomes, combos, grinds, funny crashes, haptics, gamepad support, Quick Play multiplayer) to a polished, free-to-play iOS App Store & Google Play `v1.0` launch with zero ads and zero IAP.
 
-This plan complements [PLAN.md](../../PLAN.md) (Capacitor packaging & store submission steps) and builds on the completed [Fun & QoL roadmap](README.md). Each item is scoped to fit one PR off `dev`.
+This plan complements [PLAN.md](../../PLAN.md) (Capacitor packaging & store submission steps) and builds on the completed [Fun & QoL roadmap](README.md). The split into PRs, their order and who builds each is in [mobile-launch-tasks.md](mobile-launch-tasks.md).
 
 ---
 
@@ -15,14 +15,14 @@ This plan complements [PLAN.md](../../PLAN.md) (Capacitor packaging & store subm
 | 03 | Multiplayer mobile Jump button parity | 1 · Mobile Blockers | XS | `components/HUD.tsx`, `components/MultiplayerGameCanvas.tsx` |
 | 04 | Compact Trick D-pad & optional right-half swipe gestures | 2 · Ergonomics & Juice | M | `components/TrickDpad.tsx`, `hooks/useEngineInput.ts` |
 | 05 | First-run onboarding & diegetic mechanic prompts | 2 · Ergonomics & Juice | S | `components/StartScreen.tsx`, `game/Engine.ts` |
-| 06 | Record & bundle Edy's voice clips | 2 · Ergonomics & Juice | S | `public/voice/`, `scripts/voice-manifest.mjs` |
+| 06 | Generate & bundle Edy's voice clips (ElevenLabs) | 1 · Mobile Blockers | S | `scripts/audio/`, `public/voice/` |
 | 07 | Extra landing, ramp & trick sensory juice | 2 · Ergonomics & Juice | S | `game/SoundManager.ts`, `game/rendering/` |
 | 08 | Progression tuning & challenge-based bike unlocks | 3 · Retention & Sharing | S | `game/skins.ts`, `components/UnlockProgress.tsx` |
 | 09 | 3-slot local mini-missions | 3 · Retention & Sharing | M | `game/Missions.ts` (new), `components/HUD.tsx`, `components/GameOverScreen.tsx` |
 | 10 | Shareable multiplayer invite links (`?room=CODE`) | 3 · Retention & Sharing | S–M | `app/multiplayer/page.tsx`, `components/MultiplayerLobby.tsx` |
 | 11 | Shareable run card on Game Over | 3 · Retention & Sharing | S | `components/GameOverScreen.tsx`, `game/rendering/` |
 | 12 | True 1024×1024 full-bleed PNG icon & splash assets | 4 · Store & Launch | S | `assets/`, `public/`, `capacitor.config.ts` |
-| 13 | Music licensing audit, compression & Credits modal | 4 · Store & Launch | S | `public/music*`, `components/StartScreen.tsx` |
+| 13 | Generated music (ElevenLabs), compression & Credits modal | 1 · Mobile Blockers (music) / 4 · Store & Launch (credits) | S–M | `scripts/audio/`, `public/music*`, `components/StartScreen.tsx` |
 | 14 | Privacy policy, store media, TestFlight & Play Internal Test | 4 · Store & Launch | S | Hosted URL + App Store Connect / Play Console |
 
 ---
@@ -34,7 +34,7 @@ Fix these before cutting any App Store or Play Store release build.
 ### 01 · HiDPI (`devicePixelRatio`) + Virtual Viewport Scaling
 * **Problem:** `Engine.resize()` currently sizes the canvas to raw CSS pixels (`canvas.width = w; canvas.height = h`) and runs world geometry in screen pixels. On 2×–3× Retina displays the canvas renders softly, and desktop players (~1920px wide) get more than double the obstacle sightline of phone players (~844×390px) — creating inconsistent difficulty and unfair cross-device multiplayer.
 * **Plan:**
-  1. Introduce a fixed virtual world height (e.g. `WORLD_HEIGHT = 540`) and derive `worldWidth = Math.round(WORLD_HEIGHT * (cssW / cssH))` (clamped to sensible aspect bounds so ultra-wide monitors don't gain excessive reaction time).
+  1. Size the world from a fixed reference view of 844 × 390 world px (iPhone landscape, the device the game is tuned on): every screen shows at least that view. Narrower screens keep the 844 px width and gain height; wider screens keep the 390 px height and gain a little width, capped at 2.4:1 so ultra-wide monitors don't gain excessive reaction time.
   2. Set backing store size to `Math.round(cssW * dpr) × Math.round(cssH * dpr)` with `dpr = Math.min(window.devicePixelRatio || 1, 3)`, and apply a base world-to-device transform before `Camera.apply()`.
   3. Verify `Camera.toScreen()`, `getViewBounds()`, obstacle culling, and ghost rendering use virtual world coordinates cleanly.
 * **Perf note:** Re-verify cached offscreen sprites in `game/rendering/` render at crisp DPR scale without per-frame reallocations.
@@ -70,12 +70,14 @@ Fix these before cutting any App Store or Play Store release build.
      * First rideable rooftop (bus stop/container): *"Land on top to grind!"*
      * First trick landed: *"Chain tricks to build your multiplier!"*
 
-### 06 · Record & Bundle Edy's Voice Clips
+### 06 · Generate & Bundle Edy's Voice Clips
+* **Timing:** runs in Phase 1 on the audio track, straight after the generator tools from item #13, since the same scripts and listening rounds serve both.
 * **Problem:** `VoiceManager` and `game/voiceLines.ts` are fully wired, but `public/voice/manifest.json` is currently empty (`{"files": []}`).
 * **Plan:**
-  1. Record/source short, punchy clips for core cues (run start, big trick, combo cash-in, crash variants, ambulance revive, biome entry, new best).
-  2. Log every clip in `public/voice/CREDITS.md`, drop audio files into `public/voice/`, and run `npm run voice:manifest`.
-  3. Verify ducking works cleanly on iOS once item #02 lands.
+  1. Generate the clips with ElevenLabs, using the generator ported from the Prague Driver project (`scripts/audio/`, see item #13): rider crash noises (a generic set plus faceplant, tree-hang and car-bonk variants), big-trick and combo cheers ("Yeehaa!", chants), and the run start, sketchy landing, revive, biome entry and new best lines.
+  2. Audition a few candidate voices on the same lines first and use the picked one for every clip, so Edy sounds like one person.
+  3. Install the picked takes under the existing clip-set names (`crash-<n>.mp3`, `big-trick-<n>.mp3`, …); no game code changes. Log every clip in `public/voice/CREDITS.md` and run `npm run voice:manifest`.
+  4. Verify ducking works cleanly on iOS once item #02 lands.
 
 ### 07 · Extra Landing, Ramp & Trick Sensory Juice
 * **Plan:**
@@ -116,16 +118,17 @@ Fix these before cutting any App Store or Play Store release build.
 ### 12 · True 1024×1024 Full-Bleed PNG Icon & Splash Assets
 * **Problem:** `assets/icon-only.png`, `assets/icon-foreground.png`, `assets/icon-background.png`, and `public/icon-*.png` are currently 512×512 JPEGs saved with `.png` extensions and pre-rounded white corners. Apple requires a true 1024×1024 full-bleed PNG (no rounded corners, no alpha) and will reject or render white corner artifacts.
 * **Plan:**
-  1. Export a true 1024×1024 full-bleed PNG of the icon artwork (square canvas, background extending to all edges) plus clean Android adaptive foreground/background layers and a 2732×2732 splash source.
+  1. Render a true 1024×1024 full-bleed PNG of new icon artwork from the game's own drawing code (`scripts/icons/`; square canvas, background extending to all edges), plus clean Android adaptive foreground/background layers and a 2732×2732 splash source. Candidates are reviewed on the design canvas before one is installed.
   2. Replace files in `assets/` and `public/`, then run `npm run cap:assets` and verify outputs in `ios/App/App/Assets.xcassets/` and `android/app/src/main/res/mipmap-*/`.
 
-### 13 · Music Licensing Audit, Bundle Compression & In-App Credits
-* **Problem:** The 4 music tracks in `public/` total ~19.2 MB (`music.mp3` 5.8 MB, `music-dubai.mp3` 5.8 MB, `music-tokyo.m4a` 5.6 MB, `music-austria.mp3` 2.0 MB), and licensing/attribution needs to be verified before App Store distribution.
+### 13 · Generated Music, Bundle Compression & In-App Credits
+* **Problem:** The 4 music tracks in `public/` total ~19.2 MB (`music.mp3` 5.8 MB, `music-dubai.mp3` 5.8 MB, `music-tokyo.m4a` 5.6 MB, `music-austria.mp3` 2.0 MB), and licensing/attribution needs to be documented before App Store distribution.
 * **Plan:**
-  1. Verify commercial/App Store distribution rights for all 4 biome tracks.
-  2. Re-encode 320 kbps tracks to ~128–160 kbps AAC/MP3 (saving ~8–10 MB on the native download with no audible loss on phone speakers).
-  3. Add a compact **About / Credits** modal accessible from `StartScreen` listing music & voice credits, controls reference, and a link to the privacy policy.
-  4. Remove untracked source audio files from the local workspace root (`PHENG - TOKYO DRIFT (EDIT).wav`, `austria - Delicate_Case_II_KLICKAUD.mp3`).
+  1. Port the ElevenLabs generators from the Prague Driver project (`tools/audio/generate_music.py`, `generate_sfx.py`, `with_keys.sh`) to `scripts/audio/`. They save numbered takes to a git-ignored folder and install the take the owner picks; the API key comes from 1Password and never touches disk.
+  2. Generate new tracks for all four biomes (style-only prompts, no artist or song names), Tokyo first, and install the picked takes at 128 kbps. This replaces all current tracks, so every track in v1.0 has documented rights and a credit line.
+  3. At ~2.4 MB per 150 s track this brings the music from ~19 MB to under 10 MB on the native download.
+  4. Add a compact **About / Credits** modal accessible from `StartScreen` listing music & voice credits (ElevenLabs, generated on a paid plan), controls reference, and a link to the privacy policy.
+  5. Remove untracked source audio files from the local workspace root (`PHENG - TOKYO DRIFT (EDIT).wav`, `austria - Delicate_Case_II_KLICKAUD.mp3`).
 
 ### 14 · Store Submission, Preview Media & Launch Checklist
 * Complete Stages 4 & 5 in [PLAN.md](../../PLAN.md):
@@ -139,7 +142,7 @@ Fix these before cutting any App Store or Play Store release build.
 
 ## Suggested Execution Order
 
-1. **Make native rock-solid:** `01` → `02` → `03` → `12` → `13` (unblocks TestFlight & Play Internal Testing right away).
-2. **Polish the first 5 minutes:** `04` → `05` → `06` → `07`.
+1. **Make native rock-solid:** `03` and `01` on the engine side; in parallel, the audio track `13` (generator tools, new music) → `06` → `02`; plus `12` (unblocks TestFlight & Play Internal Testing right away). The audio track starts first because picking takes needs listening rounds.
+2. **Polish the first 5 minutes:** `04` → `05` → `07`.
 3. **Add retention & sharing:** `08` → `09` → `10` → `11`.
-4. **Ship v1.0:** `14`.
+4. **Ship v1.0:** `13` (credits modal) → `14`.

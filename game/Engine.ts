@@ -47,6 +47,8 @@ import { BIG_AIR_ZOOM, BigAirTrigger } from "./BigAirTrigger";
 import type { ViewBounds } from "./Camera";
 import { ApproachHintTrigger } from "./ApproachHintTrigger";
 import { drawHeightMarker } from "./rendering/HeightMarker";
+import { drawDustPuffs } from "./rendering/DustRenderer";
+import { DustPuffs, dustStrengthForFall } from "./DustPuffs";
 import { computeBackingSize, quantizeRenderScale, setRenderScale } from "./rendering/resolution";
 import { computeBaseTransform, computeWorldView, PILLARBOX_COLOR } from "./rendering/worldView";
 import type { BaseTransform, WorldView } from "./rendering/worldView";
@@ -58,6 +60,10 @@ const GOD_MODE_TEXT = "GOD MODE";
 const GOD_MODE_TEXT_COLOR = "#ff4444";
 const GOD_MODE_TEXT_RISE = -0.8;
 const GOD_MODE_TEXT_Y_RATIO = 0.35;
+
+/** Dust burst strength at takeoff (landings scale with fall speed) and where along the rider it spawns. */
+const DUST_TAKEOFF_STRENGTH = 0.5;
+const DUST_REAR_X_RATIO = 0.3;
 
 /**
  * Why the engine is paused. The loop runs only while no reason is held, so the
@@ -173,6 +179,8 @@ export class Engine {
   private approachHints = new ApproachHintTrigger();
   /** Once-per-jump gate for the `bigAir` event. */
   private bigAir = new BigAirTrigger();
+  /** Ground dust kicked up at takeoffs and landings (cosmetic; its own Math.random, never the seeded rng). */
+  private dust = new DustPuffs();
   /** Multiplayer only: landed tricks push the rider forward so the leader stands out from the ghosts. */
   private boost: TrickBoost | null = null;
 
@@ -345,6 +353,7 @@ export class Engine {
     this.camera.reset();
     this.approachHints.reset();
     this.bigAir.reset();
+    this.dust.clear();
     this.player = createPlayer(this.groundY, this.canvasW);
     this.scenery.reset(this.envManager.getCurrentEnvironment(), this.canvasW, this.canvasH, this.groundY);
     this.callbacks.onScoreUpdate(0);
@@ -357,6 +366,11 @@ export class Engine {
     if (hadUserPause) this.notifyPauseChange();
   }
 
+  /** Kicks up a dust burst under the rider's rear wheel at the given surface height. */
+  private puffDust(surfaceY: number, strength: number): void {
+    this.dust.spawn(this.player.x + this.player.width * DUST_REAR_X_RATIO, surfaceY, strength);
+  }
+
   jump(): void {
     if (this.state === GameState.IDLE) {
       this.start();
@@ -367,6 +381,7 @@ export class Engine {
       jumpPlayer(this.player);
       if (this.player.jumpCount > prevCount) {
         this.sound.playJump(prevCount === 1);
+        if (prevCount === 0) this.puffDust(this.player.y + this.player.height, DUST_TAKEOFF_STRENGTH);
         if (prevCount === 0 && isRampLaunch(true, this.player)) this.sound.playRampLaunch();
       }
       // Jumping off the top ends the grind right away rather than on the next frame
@@ -426,6 +441,8 @@ export class Engine {
     // again meanwhile (skipped on the frame it already ran above)
     if (frameState !== GameState.AMBULANCE) this.rescue.driveOut(dt, rawDt);
 
+    // Dust ages in every state (a crash-landing puff finishes) but only scrolls while the world moves
+    this.dust.update(dt, frameState === GameState.RUNNING ? this.speed : 0);
     this.camera.update(rawDt, this.state === GameState.RUNNING ? this.player.y : null, this.groundY);
     this.render();
     this.rafId = requestAnimationFrame(this.loop);
@@ -450,6 +467,7 @@ export class Engine {
     const wasAirborne = !this.player.isOnGround;
     const prevPlayerY = this.player.y;
     const wasBackflipping = this.player.isBackflipping;
+    const prevVelocityY = this.player.velocityY;
     const prevBackflipAngle = this.player.backflipAngle;
     const prevFlipDirection = this.player.flipDirection;
     updatePlayer(this.player, dt, this.groundY, this.speed);
@@ -469,6 +487,7 @@ export class Engine {
       const hadFlip = wasBackflipping;
       const hadPose = this.player.activeTrick !== TrickType.NONE;
       this.landingSurfaceY = Math.min(this.groundY, this.player.y + this.player.height);
+      this.puffDust(this.landingSurfaceY, dustStrengthForFall(prevVelocityY));
       if (processTrickLanding(trickCtx, hadFlip, hadPose, prevBackflipAngle, prevFlipDirection, FULL_FLIP, FLIP_TOLERANCE, SKETCHY_TOLERANCE)) return;
       this.sound.playLandThump();
     }
@@ -489,7 +508,10 @@ export class Engine {
     const onSurface = this.player.isOnGround || this.player.ridingObstacle !== null;
     processRampInteractions(this.player, this.obstacles, this.groundY, dt);
     processRidingState(this.player);
-    if (isRampLaunch(onSurface, this.player)) this.sound.playRampLaunch();
+    if (isRampLaunch(onSurface, this.player)) {
+      this.sound.playRampLaunch();
+      this.puffDust(this.player.y + this.player.height, DUST_TAKEOFF_STRENGTH);
+    }
     this.scoring.updateGrind(dtMs, dt);
 
     // Collision detection
@@ -508,6 +530,7 @@ export class Engine {
           const landFlip = this.player.isBackflipping;
           const landPose = this.player.activeTrick !== TrickType.NONE;
           this.landingSurfaceY = obs.y;
+          this.puffDust(obs.y, dustStrengthForFall(this.player.velocityY));
           if (processTrickLanding(trickCtx, landFlip, landPose, this.player.backflipAngle, this.player.flipDirection, FULL_FLIP, FLIP_TOLERANCE, SKETCHY_TOLERANCE)) return;
           this.sound.playLandThump();
           this.player.ridingObstacle = obs;
@@ -776,6 +799,8 @@ export class Engine {
     for (const obs of this.obstacles) {
       drawObstacle(ctx, obs, palette, this.sceneMs);
     }
+
+    drawDustPuffs(ctx, this.dust, palette.ground);
 
     // Draw ghost players (multiplayer)
     if (this.multiplayer) {

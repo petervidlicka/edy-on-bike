@@ -4,9 +4,10 @@
  * About / Credits dialog opened from the start screen: controls reference, music and
  * voice credits and the privacy link. App stores expect third-party credits to be visible in the app.
  */
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
-import { useGamepadPress } from "@/hooks/useGamepad";
+import { useGamepadConnected, useGamepadPress } from "@/hooks/useGamepad";
 import {
   GENERATED_MUSIC_CREDIT,
   PRIVACY_PATH,
@@ -27,8 +28,8 @@ interface CreditsModalProps {
 /** Controls as wired in `hooks/useEngineInput.ts`, `TrickDpad.tsx` and `lib/gamepad.ts`. */
 const CONTROLS: ReadonlyArray<readonly [string, string]> = [
   ["Jump / double jump", "Space, the jump button, tap the screen, or gamepad Ⓐ. Press again in the air."],
-  ["Frontflip / Backflip", "Arrow ↑ / ↓, the D-pad, or gamepad D-pad or left stick ↑ / ↓"],
-  ["Superman / No hander", "Arrow ← / →, the D-pad, or gamepad D-pad or left stick ← / →"],
+  ["Frontflip / Backflip", "Arrow ↑ / ↓, the on-screen trick controls, or gamepad D-pad or left stick ↑ / ↓"],
+  ["Superman / No hander", "Arrow ← / →, the on-screen trick controls, or gamepad D-pad or left stick ← / →"],
   ["Grind", "Land on top of a rideable obstacle, such as a container or bus stop"],
   ["Pause", "Esc or P, the pause button, or gamepad Menu"],
 ];
@@ -39,6 +40,9 @@ const linkStyle = { color: color.navy, textDecoration: "underline" } as const;
 const headingStyle = { ...text.label, fontSize: "0.75rem" } as const;
 
 const FOCUSABLE = "a[href], button:not([disabled])";
+
+/** No-op subscription: lets `useSyncExternalStore` tell client from server without an effect. */
+const subscribeNever = () => () => {};
 
 /**
  * Modal dialog rendered above the start screen. While mounted it claims keyboard and gamepad
@@ -51,71 +55,91 @@ const FOCUSABLE = "a[href], button:not([disabled])";
  */
 export function CreditsModal({ onClose }: CreditsModalProps) {
   const titleId = useId();
-  const panelRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
+  const hasGamepad = useGamepadConnected();
+  // Portal only after mount, so server rendering never touches document.body
+  const mounted = useSyncExternalStore(subscribeNever, () => true, () => false);
   useEffect(() => {
     onCloseRef.current = onClose;
   });
 
-  // Move focus in on open and back to the opener (the About button) on close
+  // Focus the dialog itself on open (screen readers start at the title, the panel stays scrolled
+  // to the top) and give focus back to the opener (the About button) on close
   useEffect(() => {
+    if (!mounted) return;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    panelRef.current?.querySelector("button")?.focus(); // the Close button
+    dialogRef.current?.focus({ preventScroll: true });
     return () => opener?.focus();
-  }, []);
+  }, [mounted]);
 
+  // Game input is blocked structurally (`isModalOpen()` in the engine and cheat-code hooks);
+  // this listener only covers what the dialog itself needs
   useEffect(() => {
+    if (!mounted) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.code === "Escape") {
         e.preventDefault();
+        // Stop here so the pause handler can't see the key once the dialog has unmounted
         e.stopImmediatePropagation();
         if (!e.repeat) onCloseRef.current();
         return;
       }
-      if (e.code === "Tab") {
-        // Keep focus inside the dialog
-        const items = panelRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE);
-        if (!items || items.length === 0) return;
-        const first = items[0];
-        const last = items[items.length - 1];
-        if (!panelRef.current?.contains(document.activeElement)) {
-          e.preventDefault();
-          first.focus();
-        } else if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
+      // A held Enter or Space would re-fire the focused button on every repeat
+      if ((e.code === "Enter" || e.code === "Space") && e.repeat) {
+        e.preventDefault();
         return;
       }
-      // Game keys (jump, tricks, pause) must not reach the engine. Default actions stay,
-      // so Space / Enter still activate a focused button or link and arrows still scroll.
-      if (e.code === "Space" || e.code === "Enter" || e.code === "KeyP" || e.code.startsWith("Arrow")) {
-        e.stopImmediatePropagation();
+      if (e.code === "Tab") {
+        // Keep focus inside the dialog (the dialog itself is the first stop)
+        const dialog = dialogRef.current;
+        if (!dialog) return;
+        const items = [dialog, ...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)];
+        const first = items[0];
+        const last = items[items.length - 1];
+        const active = document.activeElement;
+        if (!dialog.contains(active)) {
+          e.preventDefault();
+          first.focus({ preventScroll: true });
+        } else if (e.shiftKey && active === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && active === last) {
+          e.preventDefault();
+          first.focus({ preventScroll: true });
+        }
       }
     };
     window.addEventListener("keydown", onKey, { capture: true });
     return () => window.removeEventListener("keydown", onKey, { capture: true });
-  }, []);
+  }, [mounted]);
 
-  // Gamepad: B closes, every other press is swallowed so A cannot start a run
-  useGamepadPress(
-    (e) => {
-      e.stopImmediatePropagation();
-      if (e.detail.button === "B") onClose();
-    },
-    { capture: true },
-  );
+  // Gamepad: A presses the focused element (Close when the dialog itself has focus), D-pad / stick scrolls, B closes
+  useGamepadPress((e) => {
+    const { button } = e.detail;
+    if (button === "B") onClose();
+    else if (button === "A") {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active !== dialogRef.current && dialogRef.current?.contains(active)) {
+        active.click();
+      } else {
+        onClose();
+      }
+    } else if (button === "Up" || button === "Down") {
+      dialogRef.current?.scrollBy({ top: button === "Up" ? -80 : 80 });
+    }
+  });
 
-  return (
+  if (!mounted) return null;
+
+  return createPortal(
     <div
       onClick={onClose}
       style={{
         position: "fixed",
         inset: 0,
-        zIndex: 50,
+        // Above the fullscreen hint (9998) and everything on the start screen
+        zIndex: 9999,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -128,6 +152,8 @@ export function CreditsModal({ onClose }: CreditsModalProps) {
       }}
     >
       <GlassPanel
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -136,10 +162,11 @@ export function CreditsModal({ onClose }: CreditsModalProps) {
           width: "min(560px, 100%)",
           alignItems: "stretch",
           overscrollBehavior: "contain",
+          outline: "none",
           maxHeight: "calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))",
         }}
       >
-        <div ref={panelRef} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <div id={titleId} style={{ textAlign: "center" }}>
             <ScreenTitle>About</ScreenTitle>
           </div>
@@ -186,8 +213,10 @@ export function CreditsModal({ onClose }: CreditsModalProps) {
               Close
             </GlassButton>
           </div>
+          {hasGamepad && <p style={{ ...headingStyle, textAlign: "center" }}>Ⓑ: close</p>}
         </div>
       </GlassPanel>
-    </div>
+    </div>,
+    document.body,
   );
 }

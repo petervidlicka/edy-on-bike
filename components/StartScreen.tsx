@@ -110,10 +110,6 @@ export function StartScreen({
           <GlassButton
             variant="quiet"
             onClick={() => setAboutOpen(true)}
-            // Space on a focused button must open About, not reach the jump handler that starts a run
-            onKeyDown={(e) => {
-              if (e.code === "Space") e.stopPropagation();
-            }}
           >
             About
           </GlassButton>

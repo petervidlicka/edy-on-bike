@@ -1,3 +1,6 @@
+/**
+ * Unit tests for the credit data helpers: the Uppbeat credit line must keep Uppbeat's required format.
+ */
 import { describe, expect, it } from "vitest";
 import { UPPBEAT_TRACKS, formatUppbeatCreditLine } from "./credits";
 

@@ -7,14 +7,20 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import type { Engine } from "@/game/Engine";
-import { useGamepadPress } from "@/hooks/useGamepad";
+import {
+  CONTROL_MODES,
+  CONTROL_MODE_LABELS,
+  useControlMode,
+  useIsTouchDevice,
+} from "@/hooks/useControlMode";
+import { useGamepadConnected, useGamepadPress } from "@/hooks/useGamepad";
 import { useCanVibrate } from "@/hooks/useHapticFeedback";
 import { isTyping } from "@/lib/dom";
 import { CountdownOverlay } from "./CountdownOverlay";
 import { GlassPanel } from "./ui/GlassPanel";
 import { ScreenTitle } from "./ui/ScreenTitle";
 import { GlassButton } from "./ui/GlassButton";
-import { font } from "./ui/tokens";
+import { font, text } from "./ui/tokens";
 
 /** Time each countdown number stays on screen (3 numbers = 1.5 s total). */
 const COUNTDOWN_STEP_MS = 500;
@@ -48,6 +54,11 @@ export function PauseMenu({
   onToggleVibration,
 }: PauseMenuProps) {
   const canVibrate = useCanVibrate();
+  const [controlMode, setControlMode] = useControlMode();
+  // Swipes only exist on touch screens, and a connected gamepad replaces the on-screen controls
+  const isTouch = useIsTouchDevice();
+  const hasGamepad = useGamepadConnected();
+  const showControls = isTouch && !hasGamepad;
   const [countdown, setCountdown] = useState<number | null>(null);
 
   // Tick 3 → 2 → 1, then hand control back to the engine.
@@ -164,6 +175,26 @@ export function PauseMenu({
               </GlassButton>
             )}
           </div>
+          {showControls && (
+            <div
+              role="group"
+              aria-label="Controls"
+              style={{ display: "flex", gap: "0.25rem", alignItems: "center", justifyContent: "center", flexWrap: "wrap" }}
+            >
+              <span style={text.label}>Controls</span>
+              {CONTROL_MODES.map((mode) => (
+                <GlassButton
+                  key={mode}
+                  variant="quiet"
+                  onClick={() => setControlMode(mode)}
+                  aria-pressed={controlMode === mode}
+                  style={controlMode === mode ? { fontWeight: 800, textDecoration: "underline" } : undefined}
+                >
+                  {CONTROL_MODE_LABELS[mode]}
+                </GlassButton>
+              ))}
+            </div>
+          )}
           <GlassButton variant="quiet" onClick={handleHome}>
             Home / change bike
           </GlassButton>

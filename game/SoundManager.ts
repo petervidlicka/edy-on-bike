@@ -68,6 +68,15 @@ const BOINGS = [
   { at: 1.4, from: 280, to: 480, rise: 0.12, level: 0.2 },
 ];
 
+/**
+ * Shortest gap between two trick swooshes (s on the context clock). Queued repeats of one
+ * trick are already spaced out by the game (a flip re-queues no sooner than ~145 ms, a
+ * no-hander ~167 ms, a superman ~278 ms, each capped at MAX_FLIP_COUNT), so this only drops
+ * starts of different tricks that land within a blink of each other (e.g. a flip and a
+ * pose pressed together), which would otherwise stack into one louder smear of noise.
+ */
+const TRICK_SWOOSH_MIN_GAP_S = 0.12;
+
 /** Options for {@link SoundManager}. */
 export interface SoundManagerOptions {
   /** Fetch the first music track up front. Only for engines that will play a run. */
@@ -97,6 +106,8 @@ export class SoundManager {
    * of random samples on the crash frame (or on every grind) stalls the frame.
    */
   private noiseBuffers = new Map<number, AudioBuffer>();
+  /** Context time of the last trick swoosh, for its rate limit (see TRICK_SWOOSH_MIN_GAP_S). */
+  private lastTrickSwooshAt = -Infinity;
   /** Output of the crash sound that is playing, so it can be cut short (see stopCrashSounds). */
   private crashBus: GainNode | null = null;
 
@@ -292,6 +303,112 @@ export class SoundManager {
     gain.connect(out);
     osc.start(at);
     osc.stop(at + length);
+  }
+
+  /**
+   * Shared shape of the air and scrape effects: a cached noise buffer through a band-pass
+   * filter and a gain envelope into the destination. The source ends itself at `at + length`.
+   * @param bandFrom - Filter centre frequency (Hz) at the start.
+   * @param bandTo - Centre frequency at the end of the effect (the filter glides there).
+   * @returns The filter, so a caller can modulate its frequency; the nodes release themselves.
+   */
+  private noiseBurst(
+    ctx: AudioContext,
+    { at, length, bandFrom, bandTo, q, peak, attack }: { at: number; length: number; bandFrom: number; bandTo: number; q: number; peak: number; attack: number },
+  ): BiquadFilterNode {
+    const source = ctx.createBufferSource();
+    source.buffer = this.noiseBuffer(ctx, length);
+    const band = ctx.createBiquadFilter();
+    band.type = "bandpass";
+    band.Q.value = q;
+    band.frequency.setValueAtTime(bandFrom, at);
+    band.frequency.exponentialRampToValueAtTime(bandTo, at + length);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, at);
+    gain.gain.linearRampToValueAtTime(peak, at + attack);
+    gain.gain.exponentialRampToValueAtTime(0.001, at + length);
+    source.connect(band);
+    band.connect(gain);
+    gain.connect(ctx.destination);
+    source.start(at);
+    source.stop(at + length);
+    return band;
+  }
+
+  /**
+   * Ramp launch: a rising air whoosh (band-passed noise gliding up, plus a faint rising
+   * sine) as the rider leaves a ramp. Quieter than the jump blip it can follow.
+   */
+  playRampLaunch(): void {
+    if (this.sfxMuted) return;
+    const ctx = this.getCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.noiseBurst(ctx, { at: now, length: 0.3, bandFrom: 400, bandTo: 2400, q: 1.2, peak: 0.11, attack: 0.08 });
+    this.sweep(ctx, ctx.destination, "sine", 180, 520, now, 0.25, 0.05);
+  }
+
+  /**
+   * Mid-air trick start (flip or pose): a short, airy swish. Rate limited, because a combo
+   * starts and queues several tricks per jump; calls inside the gap are dropped.
+   */
+  playTrickSwoosh(): void {
+    if (this.sfxMuted) return;
+    const ctx = this.getCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (now - this.lastTrickSwooshAt < TRICK_SWOOSH_MIN_GAP_S) return;
+    this.lastTrickSwooshAt = now;
+    this.noiseBurst(ctx, { at: now, length: 0.15, bandFrom: 1200, bandTo: 3200, q: 0.9, peak: 0.08, attack: 0.04 });
+  }
+
+  /**
+   * Soft tire landing: a low, short body thump with a dull noise tap. Low and quiet so it
+   * sits under the combo-step arpeggio (C5 and up) that a trick landing plays at once.
+   */
+  playLandThump(): void {
+    if (this.sfxMuted) return;
+    const ctx = this.getCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.sweep(ctx, ctx.destination, "sine", 150, 55, now, 0.14, 0.16, 0.1);
+    const tap = ctx.createBufferSource();
+    tap.buffer = this.noiseBuffer(ctx, 0.08);
+    const lowpass = ctx.createBiquadFilter();
+    lowpass.type = "lowpass";
+    lowpass.frequency.value = 500;
+    const tapGain = ctx.createGain();
+    tapGain.gain.setValueAtTime(0.08, now);
+    tapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+    tap.connect(lowpass);
+    lowpass.connect(tapGain);
+    tapGain.connect(ctx.destination);
+    tap.start(now);
+    tap.stop(now + 0.08);
+  }
+
+  /**
+   * Sketchy landing: a wobbling rubber scrape (noise whose filter is swept by a ~11 Hz
+   * LFO), played on top of the normal thump rather than instead of it: the wheels still
+   * touch down, the scrape is what tells the player it was botched.
+   */
+  playSketchyLanding(): void {
+    if (this.sfxMuted) return;
+    const ctx = this.getCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const start = now + 0.03;
+    const length = 0.3;
+    const band = this.noiseBurst(ctx, { at: start, length, bandFrom: 1700, bandTo: 1100, q: 2.5, peak: 0.08, attack: 0.03 });
+    const lfo = ctx.createOscillator();
+    const depth = ctx.createGain();
+    lfo.type = "sine";
+    lfo.frequency.value = 11;
+    depth.gain.value = 500;
+    lfo.connect(depth);
+    depth.connect(band.frequency);
+    lfo.start(start);
+    lfo.stop(start + length);
   }
 
   /** Faceplant: a dull wet smack of band-passed noise, a body thump and a short squelch. */

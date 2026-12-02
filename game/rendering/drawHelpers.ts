@@ -3,6 +3,8 @@
  * combo meter): box mapping, polygons, rounded boxes, contact shadows, round-capped
  * strokes, soft glows and deterministic noise.
  */
+import { getRenderScale } from "./resolution";
+
 /** A canvas point as [x, y]. */
 export type Pt = [number, number];
 
@@ -232,8 +234,16 @@ export function hash01(a: number, b = 0, c = 0): number {
 const spriteCache = new Map<string, HTMLCanvasElement>();
 const MAX_CACHED_SPRITES = 160;
 
-/** Supersampling for cached sprites, so small text and 1px detail stay crisp when blitted. */
-const SPRITE_SCALE = 2;
+/** Floor for sprite supersampling, so small text and 1px detail stay crisp even on 1x screens. */
+const MIN_SPRITE_SCALE = 2;
+
+/**
+ * Sprite density follows the screen: at least 2x, more on HiDPI. The camera never zooms
+ * in past 1x, so the device scale is the most a sprite is ever magnified.
+ */
+function spriteScale(): number {
+  return Math.max(MIN_SPRITE_SCALE, getRenderScale());
+}
 
 /** Draws a sprite's art into its own context; (0, 0) is the art's top-left, `w`×`h` its box. */
 export type SpriteDraw = (ctx: CanvasRenderingContext2D, w: number, h: number) => void;
@@ -241,6 +251,18 @@ export type SpriteDraw = (ctx: CanvasRenderingContext2D, w: number, h: number) =
 export interface SpriteOptions {
   /** Margin (game px) on every side for art that spills past its box (eaves, bottle necks). */
   pad?: number;
+}
+
+/** The sprite scale the caches currently hold. */
+let cachedSpriteScale = 0;
+
+/** Drops cached sprites rasterised at a different effective scale than the current one. */
+function syncSpriteCaches(): void {
+  const scale = spriteScale();
+  if (scale === cachedSpriteScale) return;
+  cachedSpriteScale = scale;
+  spriteCache.clear();
+  labelCache.clear();
 }
 
 /** Adds to a bounded cache, dropping the oldest entry (Map keeps insertion order) when full. */
@@ -260,6 +282,7 @@ function putBounded<V>(cache: Map<string, V>, key: string, value: V, max: number
  * @returns The sprite, or null where offscreen canvases aren't available (SSR, tests).
  */
 export function cachedSprite(key: string, w: number, h: number, draw: SpriteDraw, opts: SpriteOptions = {}): HTMLCanvasElement | null {
+  syncSpriteCaches();
   const pad = opts.pad ?? 0;
   const cw = Math.round(w);
   const ch = Math.round(h);
@@ -268,11 +291,12 @@ export function cachedSprite(key: string, w: number, h: number, draw: SpriteDraw
   if (cached) return cached;
   if (typeof document === "undefined") return null;
   const canvas = document.createElement("canvas");
-  canvas.width = Math.ceil((cw + pad * 2) * SPRITE_SCALE);
-  canvas.height = Math.ceil((ch + pad * 2) * SPRITE_SCALE);
+  const scale = spriteScale();
+  canvas.width = Math.ceil((cw + pad * 2) * scale);
+  canvas.height = Math.ceil((ch + pad * 2) * scale);
   const octx = canvas.getContext("2d");
   if (!octx) return null;
-  octx.scale(SPRITE_SCALE, SPRITE_SCALE);
+  octx.scale(scale, scale);
   octx.translate(pad, pad);
   draw(octx, cw, ch);
   putBounded(spriteCache, fullKey, canvas, MAX_CACHED_SPRITES);
@@ -352,6 +376,7 @@ function paintLabel(ctx: CanvasRenderingContext2D, label: TextLabel, w: number, 
  */
 export function drawCachedText(ctx: CanvasRenderingContext2D, label: TextLabel, x: number, y: number): void {
   const align = label.align ?? "center";
+  syncSpriteCaches();
   const key = `${label.text}|${label.font}|${label.color}|${align}|${label.maxWidth ?? ""}`;
   let sprite = labelCache.get(key);
   if (!sprite) {

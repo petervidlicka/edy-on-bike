@@ -45,6 +45,7 @@ import { TrickBoost } from "./multiplayer/TrickBoost";
 import { Camera, MIN_CAMERA_ZOOM, getViewBounds } from "./Camera";
 import type { ViewBounds } from "./Camera";
 import { drawHeightMarker } from "./rendering/HeightMarker";
+import { computeBackingSize, setRenderScale } from "./rendering/resolution";
 
 /** Milliseconds per 60fps frame; converts the capped `dt` into game time for the chain timers. */
 const FRAME_MS = 1000 / 60;
@@ -120,6 +121,10 @@ export class Engine {
   private readonly getDisplayFont = (): string => (this.displayFont ??= resolveDisplayFont(this.canvas));
   /** Reused for every floating text drawn, instead of a fresh style object per text per frame. */
   private readonly floatingTextStyle: FloatingTextStyle = {};
+  /** Logical-to-device scale of the canvas backing store (HiDPI); logical units stay CSS px. */
+  private scaleX = 1;
+  /** Vertical counterpart of `scaleX`; differs from it only by backing-store rounding. */
+  private scaleY = 1;
   private canvasW: number = 0;
   private canvasH: number = 0;
   private groundY: number = 0;
@@ -200,13 +205,44 @@ export class Engine {
     this.rafId = requestAnimationFrame(this.loop);
   }
 
+  /**
+   * Re-reads the device pixel ratio and resizes the backing store to match, leaving all
+   * gameplay and scenery state alone. Call it when only the pixel ratio changed (the window
+   * moved to another monitor).
+   */
+  refreshPixelRatio(): void {
+    this.updateBackingStore(this.canvasW, this.canvasH);
+    // Resizing the backing store clears it; the loop redraws, but a paused game needs a manual redraw
+    if (this.isPaused()) this.render();
+  }
+
+  /**
+   * Sizes the backing store (device pixels) for a logical size and records the base scale.
+   * Logical sizes stay in CSS px. Assigning width/height clears the canvas and resets
+   * context state, so it only happens on change.
+   */
+  private updateBackingStore(w: number, h: number): void {
+    const dpr = typeof window === "undefined" ? 1 : window.devicePixelRatio;
+    const backing = computeBackingSize(w, h, dpr);
+    if (this.canvas.width !== backing.width) this.canvas.width = backing.width;
+    if (this.canvas.height !== backing.height) this.canvas.height = backing.height;
+    this.scaleX = backing.scaleX;
+    this.scaleY = backing.scaleY;
+    // Module-level because sprite caches can't reach the Engine; every engine sizes to the window, so they agree
+    setRenderScale(backing.scale);
+  }
+
   resize(w: number, h: number): void {
+    // Same logical size (e.g. a zoom or monitor change that fires resize): refresh pixels only
+    if (w === this.canvasW && h === this.canvasH) {
+      this.refreshPixelRatio();
+      return;
+    }
     const prevGroundY = this.groundY;
     this.canvasW = w;
     this.canvasH = h;
     this.groundY = Math.floor(h * GROUND_RATIO);
-    this.canvas.width = w;
-    this.canvas.height = h;
+    this.updateBackingStore(w, h);
     this.widestView = getViewBounds(MIN_CAMERA_ZOOM, w, h, this.groundY);
     // Rebuilt for the new size; mid-transition it jumps straight to the incoming biome
     this.scenery.reset(this.envManager.getTargetEnvironment(), w, h, this.groundY);
@@ -623,6 +659,9 @@ export class Engine {
     const palette = this.envManager.getCurrentPalette();
     const biomeFade = this.envManager.getTransitionFade();
     const riderGear = this.envManager.getRiderGear();
+    // Absolute (not relative) so it also recovers from the state reset a canvas resize causes;
+    // everything below keeps drawing in logical CSS-pixel units.
+    ctx.setTransform(this.scaleX, 0, 0, this.scaleY, 0, 0);
     ctx.clearRect(0, 0, canvasW, canvasH);
 
     const crashing = this.state === GameState.CRASHING;

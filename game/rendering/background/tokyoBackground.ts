@@ -13,6 +13,7 @@ import type { ViewBounds } from "../../Camera";
 import { drawWalkingPerson } from "./shared";
 import { cachedGradient, fillTransformed, glow, hash01, drawSprite, drawCachedText, fillWindowGrid, drawFlagPole, fillFlagBand, flagWave, type TextLabel } from "../drawHelpers";
 import { sceneTimeMs } from "../sceneClock";
+import { getRenderScale } from "../resolution";
 
 /** y fractions of the konbini's shelves. */
 const KONBINI_SHELF_Y = [0.56, 0.72, 0.88];
@@ -34,8 +35,11 @@ const BILLBOARD_TEXTS = ["TOKYO", "カラオケ", "NEON", "ゲーム", "24H"];
 // --- Cached neon signs ---
 
 const signCache = new Map<string, HTMLCanvasElement>();
-/** Supersampling for the cached signs so tiny glyphs stay crisp when scaled down. */
-const SIGN_SCALE = 2;
+/** Floor for sign supersampling so tiny glyphs stay crisp on 1x screens. */
+const MIN_SIGN_SCALE = 2;
+/** The scale baked into each cached sign (stored per canvas, so drawing divides by the right one). */
+const signScale = (): number => Math.max(MIN_SIGN_SCALE, getRenderScale());
+const signScales = new WeakMap<HTMLCanvasElement, number>();
 
 /**
  * Returns an offscreen canvas holding a glowing neon sign: a dark panel with a neon
@@ -47,6 +51,7 @@ const SIGN_SCALE = 2;
  * @param fontPx - Glyph size in game pixels.
  */
 function getNeonSign(text: string, color: string, vertical: boolean, fontPx: number): HTMLCanvasElement {
+  syncTokyoCaches();
   const key = `${text}|${color}|${vertical ? 1 : 0}|${fontPx}`;
   const cached = signCache.get(key);
   if (cached) return cached;
@@ -57,18 +62,22 @@ function getNeonSign(text: string, color: string, vertical: boolean, fontPx: num
   const panelW = vertical ? fontPx + pad * 2 : chars.length * fontPx * 0.95 + pad * 2;
   const panelH = vertical ? chars.length * (fontPx + 1) + pad * 2 : fontPx + pad * 2;
   const c = document.createElement("canvas");
-  c.width = Math.ceil((panelW + glowPad * 2) * SIGN_SCALE);
-  c.height = Math.ceil((panelH + glowPad * 2) * SIGN_SCALE);
+  const scale = signScale();
+  signScales.set(c, scale);
+  c.width = Math.ceil((panelW + glowPad * 2) * scale);
+  c.height = Math.ceil((panelH + glowPad * 2) * scale);
   const ctx = c.getContext("2d");
   if (!ctx) return c;
-  ctx.scale(SIGN_SCALE, SIGN_SCALE);
+  ctx.scale(scale, scale);
+  // shadowBlur ignores the transform, so scale it to keep the glow the same logical size as at 2x
+  const blurK = scale / MIN_SIGN_SCALE;
   ctx.translate(glowPad, glowPad);
 
   // Panel and neon border tube.
   ctx.fillStyle = "rgba(12,10,24,0.88)";
   ctx.fillRect(0, 0, panelW, panelH);
   ctx.shadowColor = color;
-  ctx.shadowBlur = 6;
+  ctx.shadowBlur = 6 * blurK;
   ctx.strokeStyle = color;
   ctx.lineWidth = 1.2;
   ctx.strokeRect(1.5, 1.5, panelW - 3, panelH - 3);
@@ -79,7 +88,7 @@ function getNeonSign(text: string, color: string, vertical: boolean, fontPx: num
   ctx.textBaseline = "middle";
   for (const [fill, blur] of [[color, 8], ["#ffffff", 2]] as const) {
     ctx.fillStyle = fill;
-    ctx.shadowBlur = blur;
+    ctx.shadowBlur = blur * blurK;
     ctx.globalAlpha = fill === "#ffffff" ? 0.55 : 1;
     if (vertical) {
       chars.forEach((ch, i) => ctx.fillText(ch, panelW / 2, pad + (fontPx + 1) * i + fontPx / 2 + 0.5));
@@ -99,7 +108,8 @@ function drawNeonSign(ctx: CanvasRenderingContext2D, x: number, y: number, text:
   if (flicker < 0.16 && Math.sin(sceneTimeMs() / 70 + flicker * 999) > 0.93) return;
   const sign = getNeonSign(text, color, vertical, fontPx);
   const glowPad = 6;
-  ctx.drawImage(sign, x - glowPad, y - glowPad, sign.width / SIGN_SCALE, sign.height / SIGN_SCALE);
+  const baked = signScales.get(sign) ?? MIN_SIGN_SCALE;
+  ctx.drawImage(sign, x - glowPad, y - glowPad, sign.width / baked, sign.height / baked);
 }
 
 /** Blinking red aviation light on a rooftop or mast. */
@@ -319,6 +329,27 @@ export function drawNeonReflections(ctx: CanvasRenderingContext2D, view: ViewBou
 
 /** Cached tower bodies; bounded so a long run can't grow it without limit. */
 const towerCache = new Map<string, HTMLCanvasElement>();
+
+/** Tower bodies stop gaining detail past 2x, and memory grows with the square of the scale. */
+const MAX_TOWER_SCALE = 2;
+const towerScale = (): number => Math.min(MAX_TOWER_SCALE, getRenderScale());
+/** Effective scales the caches currently hold (see syncTokyoCaches). */
+let cachedSignScale = 0;
+let cachedTowerScale = 0;
+
+/** Drops cached canvases rasterised at a different effective scale than the current one. */
+function syncTokyoCaches(): void {
+  const sign = signScale();
+  if (sign !== cachedSignScale) {
+    cachedSignScale = sign;
+    signCache.clear();
+  }
+  const tower = towerScale();
+  if (tower !== cachedTowerScale) {
+    cachedTowerScale = tower;
+    towerCache.clear();
+  }
+}
 const MAX_CACHED_TOWERS = 64;
 
 /** Walls, roof edge and window grid of a tower: static, so drawn once and cached. */
@@ -346,15 +377,18 @@ function drawTowerBody(ctx: CanvasRenderingContext2D, x: number, y: number, w: n
  * @returns The cached body, or null where offscreen canvases aren't available.
  */
 function getTowerBody(w: number, h: number, wall: string, roof: string, seed: number): HTMLCanvasElement | null {
+  syncTokyoCaches();
   const key = `${seed}|${w}|${h}|${wall}|${roof}`;
   const cached = towerCache.get(key);
   if (cached) return cached;
   if (typeof document === "undefined") return null;
   const canvas = document.createElement("canvas");
-  canvas.width = Math.ceil(w);
-  canvas.height = Math.ceil(h);
+  const scale = towerScale();
+  canvas.width = Math.ceil(w * scale);
+  canvas.height = Math.ceil(h * scale);
   const octx = canvas.getContext("2d");
   if (!octx) return null;
+  octx.scale(scale, scale);
   drawTowerBody(octx, 0, 0, w, h, wall, roof, seed);
   // Oldest first (Map keeps insertion order): towers from earlier stretches are long gone
   if (towerCache.size >= MAX_CACHED_TOWERS) towerCache.delete(towerCache.keys().next().value as string);

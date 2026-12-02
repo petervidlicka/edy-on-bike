@@ -104,7 +104,7 @@ MANIFEST_FILE = TAKES_DIR / "manifest.json"
 API_HOST = "https://api.elevenlabs.io"
 
 DEFAULT_FORMAT = "mp3_44100_128"  # post-processing shrinks it to 64 kbps; MP3 keeps the no-ffmpeg fallback valid
-FORMAT = re.compile(r"^mp3_[0-9]+_[0-9]+$")
+FORMAT = re.compile(r"^mp3_[0-9]+_[0-9]+\Z")
 CREDITS_PER_SECOND = 40  # sound effects, as the sibling project measured; speech is per character
 CREDITS_PER_CHAR = 1  # estimate, unverified
 MIN_SECONDS, MAX_SECONDS = 0.5, 30.0  # the API's limits on duration_seconds
@@ -126,9 +126,9 @@ FOLDER_BUDGET_BYTES = 400 * 1024  # public/voice/README.md: keep the whole folde
 
 # The exact pattern of `clipKeyOfFile` in game/voiceLines.ts: a set name is valid when
 # "<set>-1.mp3" matches it.
-CLIP_FILE = re.compile(r"^([a-z0-9]+(?:-[a-z0-9]+)*)-[0-9]+\.mp3$")
-LINE_ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-VOICE_ID = re.compile(r"^[a-z][a-z0-9_]*$")
+CLIP_FILE = re.compile(r"^([a-z0-9]+(?:-[a-z0-9]+)*)-[0-9]+\.mp3\Z")
+LINE_ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*\Z")
+VOICE_ID = re.compile(r"^[a-z][a-z0-9_]*\Z")
 
 TOP_KEYS = {"_comment", "sfx_model", "speech_model", "style", "voice", "voices", "speech_settings",
             "audition_lines", "sets"}
@@ -297,6 +297,7 @@ def load_config(path: Path) -> Tuple[Config, List[str]]:
     if not isinstance(raw_audition, list) or not raw_audition:
         problems.append(f"{path.name}: 'audition_lines' must be a non-empty list")
         raw_audition = []
+    audition_seen: set = set()
     for index, entry in enumerate(raw_audition):
         where = f"{path.name}: audition_lines[{index}]"
         if not isinstance(entry, dict):
@@ -309,6 +310,13 @@ def load_config(path: Path) -> Tuple[Config, List[str]]:
         if not ok or not LINE_ID.match(str(entry.get("id", ""))):
             problems.append(f"{where}: needs 'id' (kebab-case), 'text' and 'prompt' strings")
             continue
+        if len(entry["text"]) > MAX_SPEECH_TEXT:
+            problems.append(f"{where}: 'text' must be up to {MAX_SPEECH_TEXT} characters")
+            continue
+        if entry["id"] in audition_seen:
+            problems.append(f"{where}: duplicate id {entry['id']}")
+            continue
+        audition_seen.add(entry["id"])
         audition.append({k: entry[k].strip() for k in AUDITION_KEYS})
 
     # Sets
@@ -378,8 +386,8 @@ def load_config(path: Path) -> Tuple[Config, List[str]]:
                 lines.append(Line(name, line_id, text.strip(), prompt.strip(), line_mode,
                                   float(line_duration), line_takes))
         if lines and isinstance(target, int) and not isinstance(target, bool) and target >= 1:
-            if target > len(lines) * max(l.takes for l in lines):
-                problems.append(f"{where}: target {target} exceeds the lines times takes available")
+            if target > sum(l.takes for l in lines):
+                problems.append(f"{where}: target {target} exceeds the total takes available ({sum(l.takes for l in lines)})")
             sets[name] = ClipSet(name, target, tuple(lines))
             influence[name] = float(weight) if is_number(weight) and 0 <= weight <= 1 else DEFAULT_INFLUENCE
 
@@ -526,8 +534,8 @@ def generate(path: str, body: Dict[str, object], output_format: str, api_key: st
                         404: " (does the voice_id exist and is it available to this account?)"}[code]
                 raise FatalApiError(f"HTTP {code}: {detail}{hint}") from None
             if code == RATE_LIMIT_STATUS and attempt < MAX_ATTEMPTS:
-                retry_after = error.headers.get("Retry-After", "")
-                wait = float(retry_after) if retry_after.isdigit() else 2.0 ** attempt
+                retry_after = (error.headers.get("Retry-After", "") or "").strip()
+                wait = float(retry_after) if ascii_digits(retry_after) else 2.0 ** attempt
             elif code in SERVER_ERROR_STATUSES and server_retries < MAX_SERVER_RETRIES:
                 server_retries += 1
                 wait = 2.0 ** attempt
@@ -557,8 +565,15 @@ def write_atomic(path: Path, data: bytes) -> None:
     """Write via a temporary file so an interrupted run never leaves half a file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_bytes(data)
-    tmp.replace(path)
+    try:
+        tmp.write_bytes(data)
+        tmp.replace(path)
+    except BaseException:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def take_path(line: Line, number: int) -> Path:
@@ -571,8 +586,8 @@ def load_manifest() -> Dict[str, Dict[str, str]]:
     if not MANIFEST_FILE.exists():
         return {}
     try:
-        data = json.loads(MANIFEST_FILE.read_text())
-    except ValueError:
+        data = json.loads(MANIFEST_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
         data = None
     if not isinstance(data, dict):
         raise ScriptError(f"{MANIFEST_FILE.relative_to(REPO_DIR)} is damaged; delete it to regenerate every line")
@@ -705,7 +720,7 @@ def run_audition(config: Config, args: argparse.Namespace) -> int:
         unknown = [v for v in args.voices if v not in config.voices]
         if unknown:
             raise ScriptError(f"no voice called {', '.join(unknown)}; known: {', '.join(config.voices)}")
-        voices = [config.voices[v] for v in args.voices]
+        voices = [config.voices[v] for v in dict.fromkeys(args.voices)]
     manifest = load_manifest()
     jobs: List[Tuple[Path, str, Dict[str, object], str, str]] = []
     work: List[Tuple[float, int, str, Dict[str, object]]] = []
@@ -805,10 +820,11 @@ def current_fingerprint(config: Config, line: Line, entry: Dict[str, str]) -> Op
         voice = config.voices.get(entry.get("voice", ""))
     except TypeError:  # an unhashable value in a damaged manifest
         return None
-    if voice is None or not isinstance(entry.get("format"), str) or not entry.get("format") or not ascii_digits(str(entry.get("takes", ""))):
+    mode = entry.get("mode")
+    if voice is None or mode not in MODES or not isinstance(entry.get("format"), str) or not entry.get("format") or not ascii_digits(str(entry.get("takes", ""))):
         return None
     try:
-        path, body = request_for(config, line.prompt, line.text, entry.get("mode", ""), line.duration,
+        path, body = request_for(config, line.prompt, line.text, mode, line.duration,
                                  voice, config.influence[line.set])
     except ScriptError:
         return None
@@ -875,7 +891,6 @@ def install(config: Config, clip_set: ClipSet, picks: str, replace: bool, allow_
     """
     if not CREDITS_FILE.is_file():
         raise ScriptError(f"{CREDITS_FILE.relative_to(REPO_DIR)} is missing; nothing was installed")
-    remove_stale_temp_files()
     manifest = load_manifest()
     chosen = parse_picks(clip_set, picks)
     prepared: List[Tuple[Line, str, bytes]] = []  # line, how it was made, processed MP3
@@ -891,7 +906,8 @@ def install(config: Config, clip_set: ClipSet, picks: str, replace: bool, allow_
             raise ScriptError(f"{line.set}/{line.id}: these takes were made with voice '{entry.get('voice', '?')}' but the "
                               f"active voice is '{config.voice.id}'. Regenerate the line with --force, or pass "
                               "--allow-stale to install them anyway (a set would then mix voices)")
-        if current_fingerprint(config, line, entry) != entry.get("fingerprint") and not allow_stale:
+        expected_fp = current_fingerprint(config, line, entry)
+        if (expected_fp is None or entry.get("fingerprint") != expected_fp) and not allow_stale:
             raise ScriptError(f"{line.set}/{line.id}: voice.json (text, prompt, voice, duration or settings) changed "
                               "since these takes were made, or the manifest is from an older version. Regenerate "
                               "the line with --force, or pass --allow-stale to install them anyway "
@@ -913,32 +929,42 @@ def install(config: Config, clip_set: ClipSet, picks: str, replace: bool, allow_
     leftovers = [p for p in existing if p.name not in new_names] if replace else []
     credits_text = build_credits(installed, [p.name for p in leftovers])
 
+    remove_stale_temp_files()
     staged = [(VOICE_DIR / (name + ".tmp"), VOICE_DIR / name) for name, _, _ in installed]
-    done: List[str] = []
     renamed: List[str] = []  # clips this run already replaced or created
     deleted: List[str] = []
     wrote: List[str] = []  # CREDITS.md / manifest.json, once rewritten
     try:
         for (tmp, _), (_, _, audio) in zip(staged, prepared):
             tmp.write_bytes(audio)
-        done.append("staged the new clips")
         for tmp, final in staged:
             tmp.replace(final)
             renamed.append(final.name)
-        done.append("renamed the new clips into place")
         for path in leftovers:
             path.unlink()
             deleted.append(path.name)
-        done.append("deleted leftover old clips")
         write_atomic(CREDITS_FILE, credits_text.encode("utf-8"))
         wrote.append(CREDITS_FILE.name)
         write_atomic(MANIFEST_FILE_VOICE, manifest_text().encode("utf-8"))
         wrote.append(MANIFEST_FILE_VOICE.name)
     except OSError as error:
         for tmp, _ in staged:
-            tmp.unlink(missing_ok=True)
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
         raise ScriptError(recovery_message(error, len(installed), renamed, deleted, wrote,
                                            {p.name for p in existing})) from None
+    except BaseException:
+        for tmp, _ in staged:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+        if renamed or deleted or wrote:
+            print(recovery_message(OSError("interrupted"), len(installed), renamed, deleted, wrote,
+                                   {p.name for p in existing}), file=sys.stderr)
+        raise
     for name, line, how in installed:
         print(f"  {take_label(line)} -> public/voice/{name} ({(VOICE_DIR / name).stat().st_size / 1024:.1f} KB)")
     print(f"  updated {CREDITS_FILE.relative_to(REPO_DIR)} ({len(installed)} row(s)) and manifest.json")

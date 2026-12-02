@@ -43,6 +43,7 @@ from __future__ import annotations
 import argparse
 import http.client
 import json
+import math
 import os
 import re
 import shutil
@@ -59,12 +60,12 @@ OUTPUT_FORMAT = "mp3_44100_128"
 DEFAULT_MODEL = "music_v1"
 MIN_SECONDS, MAX_SECONDS = 3, 600  # the API's music_length_ms range, in seconds
 MIN_AUDIO_BYTES = 4096
-TRACK_ID = re.compile(r"^[a-z][a-z0-9_]*$")
+TRACK_ID = re.compile(r"^[a-z][a-z0-9_]*\Z")
 GAME_DIR = REPO / "game"
 # Where the game declares which file a biome plays: `musicTrack: "..."` in its environment file and,
-# for the default suburban track, `const DEFAULT_TRACK = "..."` in MusicPlayer.ts.
+# for the default suburban track, `const DEFAULT_TRACK = "..."` in MusicTypes.ts (or MusicPlayer.ts).
 MUSIC_TRACK_LINE = re.compile(r'^\s*musicTrack:\s*"([^"]+)"')
-DEFAULT_TRACK_LINE = re.compile(r'^\s*const DEFAULT_TRACK\s*=\s*"([^"]+)"')
+DEFAULT_TRACK_LINE = re.compile(r'^\s*(?:export\s+)?const DEFAULT_TRACK\s*=\s*"([^"]+)"')
 FATAL_STATUSES = {401, 402, 403}  # bad key or quota: no later request can succeed
 RATE_LIMIT_STATUS = 429  # retried with bounded backoff: a rejected request is not billed
 SERVER_ERROR_STATUSES = {500, 502, 503, 504}  # retried once at most: a retry may be billed twice
@@ -241,6 +242,7 @@ def game_mismatches(track: str) -> List[str]:
     wanted = "/" + str(TRACKS[track]["target"])
     sources = [(GAME_DIR / "environments" / f"{biome}.ts", MUSIC_TRACK_LINE, 'musicTrack: "{}"')]
     if biome == "suburban":
+        sources.append((GAME_DIR / "MusicTypes.ts", DEFAULT_TRACK_LINE, 'export const DEFAULT_TRACK = "{}"'))
         sources.append((GAME_DIR / "MusicPlayer.ts", DEFAULT_TRACK_LINE, 'const DEFAULT_TRACK = "{}"'))
     messages: List[str] = []
     for path, pattern, template in sources:
@@ -285,8 +287,15 @@ def write_atomic(path: Path, data: bytes) -> None:
     """Write via a temporary file and rename, so an interrupted run never leaves half a file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_bytes(data)
-    tmp.replace(path)
+    try:
+        tmp.write_bytes(data)
+        tmp.replace(path)
+    except BaseException:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def next_take_number(folder: Path) -> int:
@@ -357,7 +366,8 @@ def generate(track: str, api_key: str, model: str) -> Path:
             if status in FATAL_STATUSES:
                 raise FatalApiError(message)
             if status == RATE_LIMIT_STATUS and attempt < MAX_ATTEMPTS:
-                wait = float(retry_after) if retry_after.isdigit() else 2.0 ** attempt
+                retry_stripped = retry_after.strip()
+                wait = float(retry_stripped) if re.fullmatch(r"[0-9]+", retry_stripped) else 2.0 ** attempt
             elif status in SERVER_ERROR_STATUSES and unsafe_retries < MAX_SERVER_RETRIES:
                 unsafe_retries += 1
                 wait = 2.0 ** attempt
@@ -410,8 +420,15 @@ def normalise(ffmpeg: str, source: Path, dest: Path) -> Optional[str]:
         if first.returncode != 0 or not blocks:
             raise RuntimeError(f"ffmpeg analysis failed: {first_err.strip()[-300:]}")
         measured = json.loads(blocks[-1])
+        if not isinstance(measured, dict):
+            raise RuntimeError("ffmpeg could not measure the loudness (unexpected loudnorm output)")
         for key in ("input_i", "input_tp", "input_lra", "input_thresh", "target_offset"):
-            if key not in measured or "inf" in str(measured[key]) or "nan" in str(measured[key]).lower():
+            raw = measured.get(key)
+            try:
+                val = float(raw)  # type: ignore[arg-type]
+            except (TypeError, ValueError):
+                val = math.nan
+            if not math.isfinite(val):
                 raise RuntimeError("ffmpeg could not measure the loudness (silent or damaged take?)")
         second = subprocess.run(ffmpeg_arguments(ffmpeg, source, dest, measured), capture_output=True, timeout=600)
         second_err = second.stderr.decode(errors="replace")

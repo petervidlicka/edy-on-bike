@@ -74,15 +74,22 @@ export function GameOverShareButton({ score, bestScore, skin, runStats, locked }
     return () => clearTimeout(id);
   }, [status]);
 
-  /** Opens the share sheet; no awaits before it, so a fresh tap still counts as user activation. */
+  /**
+   * Opens the share sheet. On the web there are no awaits before `navigator.share`, so a
+   * fresh tap still counts as user activation; the native app has no such requirement but
+   * writes the file first, so `isStillWanted` stops a sheet opening after a restart.
+   */
   const shareCard = useCallback((card: CachedCard) => {
     busyRef.current = true;
-    return share({
-      title: card.content.shareTitle,
-      text: card.content.shareText,
-      url: card.content.shareUrl,
-      image: card.image,
-    }).then((result) => {
+    return share(
+      {
+        title: card.content.shareTitle,
+        text: card.content.shareText,
+        url: card.content.shareUrl,
+        image: card.image,
+      },
+      { isStillWanted: () => !unmountedRef.current },
+    ).then((result) => {
       busyRef.current = false;
       if (unmountedRef.current) return;
       // A dismissed share sheet isn't worth a message

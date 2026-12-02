@@ -46,6 +46,16 @@ export type ShareResult = "shared" | "copied" | "cancelled" | "failed" | "downlo
 /** The results a text-only share can end in ("downloaded" and "needsTap" only happen to images). */
 export type TextShareResult = Exclude<ShareResult, "downloaded" | "needsTap">;
 
+/** Per-call options. */
+export interface ShareOptions {
+  /**
+   * Asked right before a native image share opens its sheet (after the slow file write):
+   * return false if the user has moved on (e.g. restarted the game), and the share
+   * ends as "cancelled" without opening anything.
+   */
+  isStillWanted?: () => boolean;
+}
+
 /** The environment `shareWith` depends on; injected so tests can fake each branch. */
 export interface ShareEnv {
   isNative: () => boolean;
@@ -102,7 +112,7 @@ async function trySheet<P>(
     return "shared";
   } catch (error) {
     if (isSilentDismissal(error, native)) return "cancelled";
-    console.warn("[share] Share sheet failed", error);
+    console.error("[share] Share sheet failed", error);
     return null;
   }
 }
@@ -115,7 +125,7 @@ async function tryClipboard(payload: TextSharePayload, env: ShareEnv): Promise<"
     await env.copyText(text);
     return "copied";
   } catch (error) {
-    console.warn("[share] Copying to the clipboard failed", error);
+    console.error("[share] Copying to the clipboard failed", error);
     return null;
   }
 }
@@ -128,12 +138,19 @@ async function tryClipboard(payload: TextSharePayload, env: ShareEnv): Promise<"
  * shares the text and link, so an image share is never worse than a text one. When there
  * is no share route at all, the text clipboard is the last resort.
  */
-async function shareImage(payload: SharePayload, image: ShareImage, env: ShareEnv): Promise<ShareResult> {
+async function shareImage(
+  payload: SharePayload,
+  image: ShareImage,
+  env: ShareEnv,
+  isStillWanted: () => boolean,
+): Promise<ShareResult> {
   const textOnly = withoutImage(payload);
   if (env.isNative()) {
     if (env.writeNativeImage && env.nativeShareFile) {
       try {
         const uri = await env.writeNativeImage(image);
+        // The write is slow enough for the user to have moved on; don't open a sheet over what they're doing now
+        if (!isStillWanted()) return "cancelled";
         await env.nativeShareFile(textOnly, uri);
         return "shared";
       } catch (error) {
@@ -141,6 +158,7 @@ async function shareImage(payload: SharePayload, image: ShareImage, env: ShareEn
         console.error("[share] Sharing the image file failed, sharing the text instead", error);
       }
     }
+    if (!isStillWanted()) return "cancelled";
     const result = await trySheet(env.nativeShare, textOnly, true);
     if (result) return result;
   } else {
@@ -151,7 +169,7 @@ async function shareImage(payload: SharePayload, image: ShareImage, env: ShareEn
       } catch (error) {
         if (isSilentDismissal(error, false)) return "cancelled";
         if (error instanceof Error && error.name === "NotAllowedError") return "needsTap";
-        console.warn("[share] Sharing the image failed", error);
+        console.error("[share] Sharing the image failed", error);
         return "failed";
       }
     }
@@ -160,7 +178,7 @@ async function shareImage(payload: SharePayload, image: ShareImage, env: ShareEn
         env.downloadImage(image);
         return "downloaded";
       } catch (error) {
-        console.warn("[share] Downloading the image failed", error);
+        console.error("[share] Downloading the image failed", error);
       }
     }
   }
@@ -173,10 +191,10 @@ async function shareImage(payload: SharePayload, image: ShareImage, env: ShareEn
  * @param env - Injected capabilities.
  * @returns How it ended; never throws.
  */
-export async function shareWith(payload: TextSharePayload, env: ShareEnv): Promise<TextShareResult>;
-export async function shareWith(payload: SharePayload, env: ShareEnv): Promise<ShareResult>;
-export async function shareWith(payload: SharePayload, env: ShareEnv): Promise<ShareResult> {
-  if (payload.image) return shareImage(payload, payload.image, env);
+export async function shareWith(payload: TextSharePayload, env: ShareEnv, options?: ShareOptions): Promise<TextShareResult>;
+export async function shareWith(payload: SharePayload, env: ShareEnv, options?: ShareOptions): Promise<ShareResult>;
+export async function shareWith(payload: SharePayload, env: ShareEnv, options: ShareOptions = {}): Promise<ShareResult> {
+  if (payload.image) return shareImage(payload, payload.image, env, options.isStillWanted ?? (() => true));
   const text = withoutImage(payload);
   if (env.isNative()) {
     const result = await trySheet(env.nativeShare, text, true);
@@ -194,14 +212,15 @@ async function nativeShare(payload: TextSharePayload): Promise<void> {
   await Share.share({ ...payload, dialogTitle: payload.title });
 }
 
-/** Fixed name, overwritten by each share: the cache holds at most one run card. */
-const NATIVE_IMAGE_PATH = "edy-on-bike-run.png";
-
-/** Writes the PNG into the cache directory (no storage permission needed) and returns its file URI. */
+/**
+ * Writes the PNG into the cache directory (no storage permission needed) and returns its
+ * file URI. The caller's fixed file name means each share overwrites the last: the cache
+ * holds at most one run card.
+ */
 async function writeNativeImage(image: ShareImage): Promise<string> {
   const { Filesystem, Directory } = await import("@capacitor/filesystem");
   const { uri } = await Filesystem.writeFile({
-    path: NATIVE_IMAGE_PATH,
+    path: image.fileName,
     data: await blobToBase64(image.blob),
     directory: Directory.Cache,
   });
@@ -244,8 +263,8 @@ function downloadImage(image: ShareImage): void {
  * const result = await share({ title: "Edy on Bike", url: buildInviteUrl("K7XM") });
  */
 export function share(payload: TextSharePayload): Promise<TextShareResult>;
-export function share(payload: SharePayload): Promise<ShareResult>;
-export function share(payload: SharePayload): Promise<ShareResult> {
+export function share(payload: SharePayload, options?: ShareOptions): Promise<ShareResult>;
+export function share(payload: SharePayload, options?: ShareOptions): Promise<ShareResult> {
   const hasNavigator = typeof navigator !== "undefined";
   const canWebShare = hasNavigator && typeof navigator.share === "function";
   const canCopy = hasNavigator && !!navigator.clipboard;
@@ -261,5 +280,5 @@ export function share(payload: SharePayload): Promise<ShareResult> {
         ? (p) => navigator.canShare(toShareData(p))
         : undefined,
     downloadImage: typeof document !== "undefined" ? downloadImage : undefined,
-  });
+  }, options);
 }

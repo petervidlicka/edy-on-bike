@@ -11,7 +11,7 @@
     "cap:ios": "npx cap open ios",
     "cap:android": "npx cap open android",
     "voice:manifest": "node scripts/voice-manifest.mjs",
-    "cap:assets": "npx @capacitor/assets generate --iconBackgroundColor '#18181b' --splashBackgroundColor '#18181b'",
+    "cap:assets": "npx @capacitor/assets generate --ios --android --iconBackgroundColor '#18181b' --splashBackgroundColor '#18181b' && node scripts/icons/android-adaptive.mjs",
     "test": "vitest run",
     "icons:render": "node scripts/icons/prepare-original.mjs"
   },

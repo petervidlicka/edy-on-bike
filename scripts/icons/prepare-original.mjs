@@ -67,7 +67,10 @@ function fillCorners(data, w, h) {
       stack.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
     }
   });
-  const GROW = 4;
+  // The rim between the white corner and the sky is JPEG-speckled (values 217-238, mostly under
+  // the white threshold) and its tail runs ~30 px along the edge. Only flat sky lies this close to
+  // the corners of this image (the nearest cloud is ~70 px away), so grow generously.
+  const GROW = 14;
   const grown = new Uint8Array(mask);
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
@@ -87,8 +90,14 @@ function fillCorners(data, w, h) {
     if (!m) continue;
     data.set(fills[m - 1], p * 3);
   }
-  // One flat sky colour for the adaptive background layer: median of the four corner fills.
-  const sky = [0, 1, 2].map((c) => fills.map((f) => f[c]).sort((a, b) => a - b)[1]);
+  // One flat sky colour for the adaptive background layer: the per-channel median of the whole
+  // artwork. Sky covers most of it, so this is the sky's own colour; matching it (rather than a
+  // corner sample, which sits 1-2 levels off) keeps the foreground's feathered edge invisible.
+  const sky = [0, 1, 2].map((c) => {
+    const vals = [];
+    for (let p = 0; p < w * h; p += 3) vals.push(data[p * 3 + c]);
+    return vals.sort((a, b) => a - b)[vals.length >> 1];
+  });
   return sky;
 }
 
@@ -153,12 +162,16 @@ await save(
   "icon-background.png",
 );
 
-// Android adaptive foreground: shrink the artwork so the rider and bike fit the central 66%,
-// and feather its edges to transparent so it melts into the sky-coloured background layer.
+// assets/icon-foreground.png / icon-background.png: inputs the Capacitor tool insists on. Our own
+// android-adaptive.mjs overwrites the Android adaptive layers it generates from them, so these
+// two files are only a standalone preview (rider inside the central 66%, edges feathered).
 {
   const raw = await master().raw().toBuffer({ resolveWithObject: true });
   const box = subjectBox(raw.data, MASTER, MASTER);
   const k = Math.min((MASTER * 0.66) / box.w, (MASTER * 0.66) / box.h);
+  if (!(k > 0 && k <= 1)) {
+    throw new Error(`Foreground scale ${k.toFixed(2)} is outside (0, 1]: the subject box detection does not fit this artwork`);
+  }
   const size = Math.round(MASTER * k);
   const cx = (box.x0 + box.w / 2) * k;
   const cy = (box.y0 + box.h / 2) * k;

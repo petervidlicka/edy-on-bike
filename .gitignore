@@ -66,5 +66,9 @@ party/node_modules
 party/.wrangler
 party/.dev.vars
 
+# half-written audio from an interrupted install (never commit)
+public/voice/*.tmp
+public/music*.tmp
+
 # python bytecode
 __pycache__/

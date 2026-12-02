@@ -29,10 +29,20 @@ needs no key, but only when run directly: `npm run audio:list`, `npm run audio:c
 (use `python3` directly for dry runs). The voice `--dry-run` prints the request count and an
 estimate; the music `--dry-run` prints the requests only (no credit estimate).
 
-Safety rails: `generate_voice.py` needs set names or `--all`, shows the paid request count and
-estimate first, and requires `--yes` above 1,500 credits (the default full run is 135 requests,
-about 8,100 credits). A bad key, no credits or an unknown voice id stops the run at once. A server
-error is retried once and the log says so, since a retry may be billed twice.
+Safety rails, for both tools:
+- Generation sends nothing until it has printed the paid request count (and for voice an estimate).
+  Voice needs set names or `--all` and `--yes` above 1,500 credits (the full run is a few thousand
+  credits: see `--dry-run --all`). Music needs `--yes` for more than 2 requests; its `--dry-run`
+  prints requests and total seconds but no credit estimate. For several takes of one candidate use
+  `--takes N` (`npm run audio:music -- suburban_a --takes 3 --yes`); naming a candidate twice is
+  rejected.
+- A bad key, no credits or an unknown voice id stops the run at once.
+- Rate limits and errors before the request was sent are retried with backoff. A server error, or
+  a network failure after the request was sent, is retried once and the log says a retry may be
+  billed twice.
+- A bare `npm run audio:voice` (or `audio:music`) still asks for Touch ID even though it only prints
+  usage and sends nothing: use `npm run audio:list`, or run the script with `python3` directly, to
+  avoid that.
 
 ## Workflow
 
@@ -95,12 +105,14 @@ editing a voice description or an audition line regenerates them on the next run
 
 In `sfx` mode the model may not say exactly the words in `text`. Listen before installing: the
 CREDITS rows quote that text. `--install` refuses takes made from settings that have since changed
-in `voice.json` (`--allow-stale` overrides, and CREDITS then quotes the current text).
+in `voice.json` (including only the `text`), and takes made with a voice other than the active one,
+so a set never mixes voices (`--allow-stale` overrides, and CREDITS then quotes the current text).
 
 On install, each clip is renumbered after the clips already in `public/voice/` (`--replace` to
 start the set again), post-processed with ffmpeg as in `public/voice/README.md`, a row per clip
-is added to `public/voice/CREDITS.md`, and `node scripts/voice-manifest.mjs` regenerates
-`manifest.json`. Keep the folder under about 400 KB; the script warns when it is over.
+is added to `public/voice/CREDITS.md`, and `manifest.json` is rewritten by the script itself (same
+format as `scripts/voice-manifest.mjs`, no node needed). The install writes in a safe order and, if a
+file write fails, says what state is left and how to recover. Keep the folder under about 400 KB; the script warns when it is over.
 
 ## Prompt rules (clean rights)
 

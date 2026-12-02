@@ -42,7 +42,8 @@ import type { MultiplayerAdapter } from "./multiplayer/MultiplayerAdapter";
 import type { GhostSnapshot } from "./multiplayer/protocol";
 import { drawGhostPlayer } from "./multiplayer/GhostPlayerRenderer";
 import { TrickBoost } from "./multiplayer/TrickBoost";
-import { Camera, MIN_CAMERA_ZOOM, getViewBounds } from "./Camera";
+import { Camera, MIN_CAMERA_ZOOM, getViewBounds, zoomTargetFor } from "./Camera";
+import { BIG_AIR_ZOOM, BigAirTrigger } from "./BigAirTrigger";
 import type { ViewBounds } from "./Camera";
 import { ApproachHintTrigger } from "./ApproachHintTrigger";
 import { drawHeightMarker } from "./rendering/HeightMarker";
@@ -170,6 +171,8 @@ export class Engine {
   private camera = new Camera();
   /** Once-per-run gate for the `obstacleApproaching` onboarding hint. */
   private approachHints = new ApproachHintTrigger();
+  /** Once-per-jump gate for the `bigAir` event. */
+  private bigAir = new BigAirTrigger();
   /** Multiplayer only: landed tricks push the rider forward so the leader stands out from the ghosts. */
   private boost: TrickBoost | null = null;
 
@@ -341,6 +344,7 @@ export class Engine {
     this.boost?.reset();
     this.camera.reset();
     this.approachHints.reset();
+    this.bigAir.reset();
     this.player = createPlayer(this.groundY, this.canvasW);
     this.scenery.reset(this.envManager.getCurrentEnvironment(), this.canvasW, this.canvasH, this.groundY);
     this.callbacks.onScoreUpdate(0);
@@ -465,6 +469,10 @@ export class Engine {
       const hadPose = this.player.activeTrick !== TrickType.NONE;
       this.landingSurfaceY = Math.min(this.groundY, this.player.y + this.player.height);
       if (processTrickLanding(trickCtx, hadFlip, hadPose, prevBackflipAngle, prevFlipDirection, FULL_FLIP, FLIP_TOLERANCE, SKETCHY_TOLERANCE)) return;
+    }
+
+    if (this.bigAir.update(zoomTargetFor(this.player.y, this.groundY) <= BIG_AIR_ZOOM, this.player.isOnGround)) {
+      this.emit({ type: "bigAir" });
     }
 
     this.scoring.tick(dtMs, dt);

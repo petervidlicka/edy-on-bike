@@ -19,7 +19,7 @@ import type {
 const SUBURBAN = "/music.mp3";
 const DUBAI = "/music-dubai.mp3";
 const AUSTRIA = "/music-austria.mp3";
-const TOKYO = "/music-tokyo.m4a";
+const TOKYO = "/music-tokyo.mp3";
 const TRACK_SECONDS = 90;
 const BUS_VOLUME = 0.45;
 /** Time that passes in startPlaying so the music start has faded in (the player fades in over 50 ms). */

@@ -8,10 +8,10 @@ Companion to [mobile-launch-plan.md](mobile-launch-plan.md). That file says *wha
 |---|---|
 | 1.1 Multiplayer jump button | Open: #94 |
 | 1.2 HiDPI canvas | Open: #96 |
-| 1.3 Virtual viewport | Building, stacked on 1.2 |
+| 1.3 Virtual viewport | Open: #100, stacked on #96 |
 | 1.4 Audio generation tools | Open: #99 |
 | 1.5 Generated music, 1.6 Voice clips | Waiting for 1.4 and the listening rounds |
-| 1.7 iOS music routing | Building |
+| 1.7 iOS music routing | Open: #101 |
 | 1.8 App icons | Open: #98 |
 | Dependency security upgrade (added) | Open: #95 |
 

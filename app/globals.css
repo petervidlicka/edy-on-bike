@@ -3,6 +3,9 @@
 :root {
   --background: #18181b;
   --foreground: #e4e4e7;
+  /* Trick D-pad (components/TrickDpad.tsx): cell size and fill, overridden on short screens below */
+  --dpad-cell: 58px;
+  --dpad-fill: rgba(255, 255, 255, 0.8);
 }
 
 @theme inline {
@@ -75,6 +78,15 @@ body {
 @media (pointer: coarse) {
   .kbd-hint {
     display: none;
+  }
+}
+
+/* Landscape phones: the D-pad sits where obstacles appear, so make it smaller and more
+   see-through. 48px cells keep each trick button above the 44px touch-target minimum. */
+@media (max-height: 450px) {
+  :root {
+    --dpad-cell: 48px;
+    --dpad-fill: rgba(255, 255, 255, 0.55);
   }
 }
 

@@ -12,7 +12,7 @@ empty: lines light up as clips are added, with no code change.
    ```bash
    ffmpeg -i in.wav -af "silenceremove=start_periods=1:start_threshold=-45dB,areverse,silenceremove=start_periods=1:start_threshold=-45dB,areverse,loudnorm=I=-16:TP=-1.5" -ac 1 -ar 44100 -b:a 64k out.mp3
    ```
-   Keep the whole folder under about 400 KB; a line should be about a second or less.
+   Keep the whole folder under about 400 KB; a line should be about a second or less (the drawn-out `big-air` lines may run up to about two seconds).
 3. Save it here as `<name>-<n>.mp3` (lowercase, kebab-case, `<n>` = 1, 2, 3 ... for variants).
 4. Add a row to `CREDITS.md`.
 5. Run `npm run voice:manifest` to regenerate `manifest.json` (the list of clips the game loads).
@@ -35,6 +35,7 @@ Playing rules live in `game/voiceLines.ts` (chance, priority) and `game/VoiceMan
 | `clean-trick-<n>` | A trick (or grind link) lands cleanly | 35 % | "Woohoo!", "Yeah!", "Awesome!" |
 | `big-trick-<n>` | Big trick, chain multiplier 3x+, or a x3+ combo ends | 100 % | "Whoa!", "Did you see that?!", "Sick!" |
 | `sketchy-<n>` | Wobbly landing | 70 % | "Whoa-whoa-whoa!", "Phew!", "That was close!" |
+| `big-air-<n>` | A jump goes so high the camera zooms out | 80 % | "Whoa, whoa, whoooa!", "Too high, too high!" |
 | `crash-<n>` | Any crash | 80 % | "Ouch!", "Oops!", "Ow ow ow!" |
 | `crash-faceplant-<n>` | Faceplant (optional) | 80 % | e.g. "Mmph!" |
 | `crash-tree-hang-<n>` | Stuck in a tree (optional) | 80 % | e.g. "Help!" |
@@ -53,5 +54,5 @@ A `crash-<variant>-<n>` set, when present, is used for that crash type; otherwis
 
 Rules: at most one line at a time, 1.8 s between lines (a higher priority skips the wait and may
 cut off a lower one: crash > new best / skin unlocked > big trick > revive / biome > sketchy >
-run start > clean trick / grind), music dips to half while Edy speaks, and the SFX mute silences
+big air > run start > clean trick / grind), music dips to half while Edy speaks, and the SFX mute silences
 the voice.

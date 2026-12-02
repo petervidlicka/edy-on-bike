@@ -158,7 +158,7 @@ export function MissionSlots({ rows, variant, onSkip, skipDisabled }: MissionSlo
   }
   // Shrinks with the screen (the pause menu keeps menu and missions side by side)
   return (
-    <section aria-label="Missions" style={{ flex: "0 1 250px", minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
+    <section aria-label="Missions" style={{ flex: "1 1 150px", maxWidth: 250, minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
       <p style={text.label}>Missions</p>
       <ul style={{ display: "flex", flexDirection: "column", gap: 6, margin: 0, padding: 0 }}>
         {rows.map((row) => (

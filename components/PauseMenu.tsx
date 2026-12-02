@@ -158,7 +158,7 @@ export function PauseMenu({
         <GlassPanel>
           <ScreenTitle>Paused</ScreenTitle>
           <div style={{ display: "flex", justifyContent: "center", alignItems: "flex-start", gap: 24, maxWidth: "100%" }}>
-            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "clamp(8px, 2vh, 16px)", flex: "0 1 300px", minWidth: 0 }}>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "clamp(8px, 2vh, 16px)", flex: "0 0 auto", width: "min(300px, 100%)" }}>
               <GlassButton variant="primary" onClick={startResume} style={{ width: "100%" }}>
                 Resume
               </GlassButton>

@@ -61,6 +61,3 @@ pr_review*.md
 party/node_modules
 party/.wrangler
 party/.dev.vars
-
-# app-icon candidates (scripts/icons)
-scripts/icons/out/

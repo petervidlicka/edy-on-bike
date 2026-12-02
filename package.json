@@ -13,7 +13,7 @@
     "voice:manifest": "node scripts/voice-manifest.mjs",
     "cap:assets": "npx @capacitor/assets generate --iconBackgroundColor '#18181b' --splashBackgroundColor '#18181b'",
     "test": "vitest run",
-    "icons:render": "node scripts/icons/render.mjs"
+    "icons:render": "node scripts/icons/prepare-original.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.3",
@@ -37,6 +37,7 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.4.2",
+    "sharp": "^0.32.6",
     "tailwindcss": "^4",
     "typescript": "5.9.3",
     "vitest": "^3.2.4"

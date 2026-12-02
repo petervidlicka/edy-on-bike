@@ -5,7 +5,7 @@
 **Size:** S · **Branch:** `feature/next-unlock-progress`
 
 ## What exists today
-- Skins unlock by **best score** (`unlockScore`: 300 / 400 / 550 / 750 / 1050) in [game/skins.ts](../../game/skins.ts), checked by `isSkinUnlocked()`.
+- Skins unlock by **best score** (`unlockScore`: 300 / 400 / 550 / 750 / 1050 / 1500 / 2500) in [game/skins.ts](../../game/skins.ts), checked by `isSkinUnlocked()`.
 - `SkinPicker` dims locked bikes and shows "Score 750". `GameOverScreen` lists bikes unlocked by the run. Nothing shows progress in between.
 
 ## Design

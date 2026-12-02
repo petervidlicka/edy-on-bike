@@ -101,30 +101,43 @@ function contrast(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
+/** Euclidean distance in RGB, 0..~441; a simple "different at a glance" measure. */
+function rgbDistance(a: string, b: string): number {
+  const ch = (hex: string): number[] => {
+    const n = parseInt(hex.slice(1), 16);
+    return [n >> 16, (n >> 8) & 255, n & 255];
+  };
+  const [x, y] = [ch(a), ch(b)];
+  return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
+}
+
 describe("new bike colours", () => {
   const biomes = [SUBURBAN_PALETTE, DUBAI_PALETTE, AUSTRIA_PALETTE, TOKYO_PALETTE];
-  const newSkins = [getSkinById("sunset"), getSkinById("glacier")];
+  const surfaces = biomes.flatMap((p) => [p.road, p.ground]);
+  const roads = biomes.map((p) => p.road);
+  const newIds: SkinId[] = ["sunset", "glacier"];
+  const existing = SKINS.filter((s) => !newIds.includes(s.id));
 
-  it("keeps each frame visible against every biome's road and ground", () => {
-    for (const skin of newSkins) {
-      for (const p of biomes) {
-        expect(contrast(skin.colors.frame, p.road), `${skin.id} frame vs road ${p.road}`).toBeGreaterThanOrEqual(1.3);
-        expect(contrast(skin.colors.frame, p.ground), `${skin.id} frame vs ground ${p.ground}`).toBeGreaterThanOrEqual(1.3);
+  // Rule: a new bike must be no harder to see than the weakest existing bike on the same surface.
+  // Pale helmets on snow are an accepted existing weakness, so helmets are not checked.
+  // Frames are checked on road and ground; wheels only on the road they actually roll on.
+  it.each(newIds)("%s frame and wheels are at least as visible as the weakest existing bike", (id) => {
+    const skin = getSkinById(id);
+    for (const part of ["frame", "wheel"] as const) {
+      for (const surface of part === "frame" ? surfaces : roads) {
+        const weakest = Math.min(...existing.map((s) => contrast(s.colors[part], surface)));
+        expect(contrast(skin.colors[part], surface), `${id} ${part} vs ${surface}`).toBeGreaterThanOrEqual(weakest);
       }
     }
   });
 
-  it("keeps each wheel visible against every biome's road", () => {
-    for (const skin of newSkins) {
-      for (const p of biomes) {
-        expect(contrast(skin.colors.wheel, p.road), `${skin.id} wheel vs road ${p.road}`).toBeGreaterThanOrEqual(1.4);
-      }
+  it("differs clearly in colour from the existing bike sharing its style", () => {
+    for (const [id, twin] of [["sunset", "royal"], ["glacier", "racer"]] as const) {
+      const a = getSkinById(id).colors;
+      const b = getSkinById(twin).colors;
+      expect(rgbDistance(a.frame, b.frame), `${id} vs ${twin} frame`).toBeGreaterThan(100);
+      expect(rgbDistance(a.shirt, b.shirt), `${id} vs ${twin} shirt`).toBeGreaterThan(60);
     }
-  });
-
-  it("looks different from the bikes they recolour", () => {
-    expect(contrast(getSkinById("glacier").colors.frame, getSkinById("racer").colors.frame)).toBeGreaterThan(1.2);
-    expect(getSkinById("sunset").colors.frame).not.toBe(getSkinById("royal").colors.frame);
-    expect(getSkinById("sunset").colors.frame).not.toBe(getSkinById("glacier").colors.frame);
+    expect(rgbDistance(getSkinById("sunset").colors.frame, getSkinById("glacier").colors.frame)).toBeGreaterThan(100);
   });
 });

@@ -100,7 +100,7 @@ export const SKINS: SkinDefinition[] = [
     unlockScore: 1500,
     colors: {
       wheel: "#4a4a54",
-      frame: "#ff6a3d",
+      frame: "#ff7a4a",
       helmet: "#f6ead2",
       skin: "#c8a882",
       shirt: "#1f9e9a",
@@ -116,7 +116,7 @@ export const SKINS: SkinDefinition[] = [
     bikeStyle: "racing",
     unlockScore: 2500,
     colors: {
-      wheel: "#9aa5b1",
+      wheel: "#9fa9b5",
       frame: "#2a5cc0",
       helmet: "#ffffff",
       skin: "#c8a882",

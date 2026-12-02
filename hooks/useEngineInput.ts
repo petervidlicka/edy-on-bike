@@ -7,12 +7,7 @@ import type { Engine } from "@/game/Engine";
 import { GameState } from "@/game/types";
 import { addGamepadPressListener, type GamepadPressEvent } from "@/lib/gamepad";
 import { isButton, isTyping } from "@/lib/dom";
-import {
-  TAP_HOLD_MS,
-  createSwipeRecognizer,
-  isRightHalf,
-  type SwipeDecision,
-} from "@/game/input/swipeRecognizer";
+import { createTouchRouter, type TouchPoint } from "@/game/input/touchRouter";
 import { useControlMode, usesSwipe } from "./useControlMode";
 
 /** The four trick directions, shared by the arrow keys, the D-pad and the left stick. */
@@ -115,23 +110,17 @@ export function useEngineInput(
       else if (button === "Up" || button === "Down" || button === "Left" || button === "Right") trick(button);
     };
 
-    // Right-half touches in swipe modes: the jump waits until the touch is known to be a tap.
-    // Each touch resolves once, and touchstart never repeats, so a held finger can't re-jump.
-    const recognizer = createSwipeRecognizer();
-    const holdTimers = new Map<number, ReturnType<typeof setTimeout>>();
-
-    const clearHold = (id: number) => {
-      const timer = holdTimers.get(id);
-      if (timer !== undefined) clearTimeout(timer);
-      holdTimers.delete(id);
-    };
-
-    const applyDecision = (decision: SwipeDecision | null) => {
-      if (!decision) return;
-      clearHold(decision.id);
-      if (decision.kind === "tap") jumpIfAllowed();
-      else trick(decision.direction);
-    };
+    // Right-half touches in swipe modes go through the router: the jump waits until the touch is
+    // known to be a tap, and each touch gives at most one jump and one trick.
+    const router = createTouchRouter({
+      onJump: () => jumpIfAllowed(),
+      onTrick: trick,
+      now: () => performance.now(),
+      setTimer: (callback, ms) => setTimeout(callback, ms),
+      clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    });
+    const toPoints = (list: TouchList): TouchPoint[] =>
+      Array.from(list, (t) => ({ id: t.identifier, x: t.clientX, y: t.clientY }));
 
     const handleTouch = (e: TouchEvent) => {
       engineRef.current?.unlockAudio();
@@ -142,48 +131,15 @@ export function useEngineInput(
         return;
       }
       const surface = e.currentTarget instanceof HTMLElement ? e.currentTarget.getBoundingClientRect() : null;
-      const left = surface?.left ?? 0;
-      const width = surface?.width ?? window.innerWidth;
-      let jumpNow = false;
-      for (const touch of Array.from(e.changedTouches)) {
-        if (!isRightHalf(touch.clientX, left, width)) {
-          jumpNow = true; // the left half always jumps instantly
-          continue;
-        }
-        const id = touch.identifier;
-        recognizer.start(id, touch.clientX, touch.clientY, performance.now());
-        clearHold(id);
-        holdTimers.set(
-          id,
-          setTimeout(() => {
-            holdTimers.delete(id);
-            applyDecision(recognizer.hold(id, performance.now()));
-          }, TAP_HOLD_MS),
-        );
-      }
-      if (jumpNow) jumpIfAllowed();
+      router.touchStart(toPoints(e.changedTouches), surface?.left ?? 0, surface?.width ?? window.innerWidth);
     };
 
     const handleTouchMove = (e: TouchEvent) => {
       e.preventDefault();
-      for (const touch of Array.from(e.changedTouches)) {
-        applyDecision(recognizer.move(touch.identifier, touch.clientX, touch.clientY, performance.now()));
-      }
+      router.touchMove(toPoints(e.changedTouches));
     };
-
-    const handleTouchEnd = (e: TouchEvent) => {
-      for (const touch of Array.from(e.changedTouches)) {
-        applyDecision(recognizer.end(touch.identifier, touch.clientX, touch.clientY, performance.now()));
-        clearHold(touch.identifier);
-      }
-    };
-
-    const handleTouchCancel = (e: TouchEvent) => {
-      for (const touch of Array.from(e.changedTouches)) {
-        recognizer.cancel(touch.identifier);
-        clearHold(touch.identifier);
-      }
-    };
+    const handleTouchEnd = (e: TouchEvent) => router.touchEnd(toPoints(e.changedTouches));
+    const handleTouchCancel = (e: TouchEvent) => router.touchCancel(toPoints(e.changedTouches));
 
     // touchend (not touchstart) is what grants user activation on iOS; attach on window so taps
     // on sibling HUD buttons (JumpButton, TrickDpad, AudioControls) also unlock an interrupted context
@@ -210,9 +166,7 @@ export function useEngineInput(
       canvas?.removeEventListener("touchend", handleTouchEnd);
       canvas?.removeEventListener("touchcancel", handleTouchCancel);
       // No timer may outlive the effect (unmount or mode change), or a stale tap would jump later
-      holdTimers.forEach((timer) => clearTimeout(timer));
-      holdTimers.clear();
-      recognizer.reset();
+      router.dispose();
     };
   }, [engineRef, canvasRef, allowIdleStart, allowPause, swipeEnabled]);
 }

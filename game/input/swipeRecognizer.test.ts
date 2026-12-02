@@ -54,7 +54,7 @@ describe("createSwipeRecognizer", () => {
     expect(r.end(1, 0, 60, 500)).toBeNull();
   });
 
-  it("makes one decision per touch", () => {
+  it("makes at most one trick per touch", () => {
     const r = createSwipeRecognizer();
     r.start(1, 0, 0, 0);
     expect(r.move(1, 0, 40, 20)?.kind).toBe("swipe");
@@ -78,19 +78,80 @@ describe("createSwipeRecognizer", () => {
     expect(r.end(1, 100, 100, 40)).toBeNull();
   });
 
-  it("resolves a tap once the finger has been held still for the hold time", () => {
+  it("resolves a tap when the hold timer fires, and trusts the timer even if the clock reads early", () => {
     const r = createSwipeRecognizer();
     r.start(1, 100, 100, 0);
-    expect(r.hold(1, TAP_HOLD_MS - 1)).toBeNull();
+    expect(r.hold(1, TAP_HOLD_MS - 1)).toEqual({ id: 1, kind: "tap" });
+  });
+
+  it("hold-jump then lift without moving gives no second jump", () => {
+    const r = createSwipeRecognizer();
+    r.start(1, 100, 100, 0);
     expect(r.hold(1, TAP_HOLD_MS)).toEqual({ id: 1, kind: "tap" });
-    expect(r.end(1, 100, 100, 200)).toBeNull();
+    expect(r.hold(1, TAP_HOLD_MS + 5)).toBeNull();
+    expect(r.end(1, 102, 100, 400)).toBeNull();
+  });
+
+  it("rests past the hold time, then swipes: jump, then trick", () => {
+    const r = createSwipeRecognizer();
+    r.start(1, 100, 100, 0);
+    expect(r.hold(1, TAP_HOLD_MS)?.kind).toBe("tap");
+    expect(r.move(1, 100, 100 - 20, TAP_HOLD_MS + 20)).toBeNull();
+    expect(r.move(1, 100, 100 - SWIPE_MIN_DISTANCE_PX, TAP_HOLD_MS + 40)).toEqual({
+      id: 1,
+      kind: "swipe",
+      direction: "Up",
+    });
+    expect(r.end(1, 100, 40, TAP_HOLD_MS + 60)).toBeNull();
+  });
+
+  it("measures a post-hold swipe from the hold position and time", () => {
+    const r = createSwipeRecognizer();
+    r.start(1, 100, 100, 0);
+    r.move(1, 106, 100, 50); // drifts inside the deadzone
+    r.hold(1, TAP_HOLD_MS);
+    // 32 px from the touch-down point but only 26 px from where the hold fired
+    expect(r.move(1, 132, 100, TAP_HOLD_MS + 20)).toBeNull();
+    expect(r.move(1, 134, 100, TAP_HOLD_MS + 30)).toEqual({ id: 1, kind: "swipe", direction: "Right" });
+  });
+
+  it("applies the swipe time limit from the hold, not from touchdown", () => {
+    const r = createSwipeRecognizer();
+    r.start(1, 0, 0, 0);
+    r.hold(1, TAP_HOLD_MS);
+    expect(r.move(1, 0, 40, TAP_HOLD_MS + SWIPE_MAX_DURATION_MS - 10)?.kind).toBe("swipe");
+    const slow = createSwipeRecognizer();
+    slow.start(1, 0, 0, 0);
+    slow.hold(1, TAP_HOLD_MS);
+    expect(slow.move(1, 0, 40, TAP_HOLD_MS + SWIPE_MAX_DURATION_MS + 10)).toBeNull();
   });
 
   it("does not call a finger that left the deadzone a hold", () => {
     const r = createSwipeRecognizer();
     r.start(1, 100, 100, 0);
     r.move(1, 100, 100 + TAP_DEADZONE_PX + 2, 30);
-    expect(r.hold(1, TAP_HOLD_MS + 10)).toBeNull();
+    expect(r.hold(1, TAP_HOLD_MS)).toBeNull();
+  });
+
+  it("swipes on touchend when moves stayed under the distance but the lift point is past it", () => {
+    const r = createSwipeRecognizer();
+    r.start(1, 500, 200, 0);
+    expect(r.move(1, 500, 200 - 20, 10)).toBeNull();
+    expect(r.end(1, 500, 200 - 35, 25)).toEqual({ id: 1, kind: "swipe", direction: "Up" });
+  });
+
+  it("swipes on touchend when no touchmove arrived at all", () => {
+    const r = createSwipeRecognizer();
+    r.start(1, 500, 200, 0);
+    expect(r.end(1, 535, 202, 30)).toEqual({ id: 1, kind: "swipe", direction: "Right" });
+  });
+
+  it("does not swipe on touchend for an ambiguous or too-slow lift", () => {
+    const r = createSwipeRecognizer();
+    r.start(1, 0, 0, 0);
+    expect(r.end(1, 30, 30, 20)).toBeNull();
+    r.start(2, 0, 0, 0);
+    expect(r.end(2, 0, 40, SWIPE_MAX_DURATION_MS + 1)).toBeNull();
   });
 
   it("tracks touches independently by identifier", () => {
@@ -98,7 +159,6 @@ describe("createSwipeRecognizer", () => {
     r.start(1, 500, 100, 0);
     r.start(2, 700, 100, 5);
     expect(r.move(2, 700 - 40, 100, 20)).toEqual({ id: 2, kind: "swipe", direction: "Left" });
-    // touch 1 is unaffected and still resolves as its own tap
     expect(r.end(1, 500, 100, 50)).toEqual({ id: 1, kind: "tap" });
   });
 

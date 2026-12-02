@@ -52,13 +52,18 @@ export function useControlMode(): [ControlMode, (mode: ControlMode) => void] {
   return useStoredChoice(CONTROL_MODE_KEY, CONTROL_MODES, DEFAULT_CONTROL_MODE);
 }
 
-const noopSubscribe = () => () => {};
+/** Re-evaluates when a mouse or finger becomes the primary pointer (e.g. a tablet docked to a keyboard). */
+function subscribeCoarsePointer(onChange: () => void): () => void {
+  const query = window.matchMedia("(pointer: coarse)");
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
 
 /**
  * Whether this is a phone or tablet, so the control-style toggle is only offered where swiping
- * is possible. False on the server and during hydration, so prerendered markup matches.
+ * is possible. Follows `(pointer: coarse)` changes; the native app is always touch. False on the server and during hydration, so prerendered markup matches.
  * @returns True on touch devices.
  */
 export function useIsTouchDevice(): boolean {
-  return useSyncExternalStore(noopSubscribe, isTouchDevice, () => false);
+  return useSyncExternalStore(subscribeCoarsePointer, isTouchDevice, () => false);
 }

@@ -23,8 +23,7 @@ import { badgeNeutral, badgeWarn, font } from "./ui/tokens";
 interface GameOverScreenProps {
   score: number;
   bestScore: number;
-  skinName: string;
-  /** The bike ridden, drawn on the shareable run card. */
+  /** The bike ridden: its name goes on the leaderboard entry, its art on the shareable run card. */
   skin: SkinDefinition;
   /** The finished run's facts for the run card; null until the engine reports them. */
   runStats: RunStats | null;
@@ -50,10 +49,10 @@ const LEADERBOARD_FETCH_GRACE_MS = 1500;
 /**
  * @param props - Run result, saved best, skin info and the restart / home actions.
  * @example
- * <GameOverScreen score={420} bestScore={900} skinName="Racer" runTicket={ticket} onRestart={restart} onHome={home} />
+ * <GameOverScreen score={420} bestScore={900} skin={skin} runStats={runStats} runTicket={ticket} onRestart={restart} onHome={home} />
  */
 export function GameOverScreen({
-  score, bestScore, skinName, skin, runStats, previousBest, cheatUnlocked, runTicket, onRestart, onHome,
+  score, bestScore, skin, runStats, previousBest, cheatUnlocked, runTicket, onRestart, onHome,
 }: GameOverScreenProps) {
   const board = useGameOverLeaderboard();
   const lockoutActive = useInputLockout(GAME_OVER_LOCKOUT_MS);
@@ -134,7 +133,7 @@ export function GameOverScreen({
           <LeaderboardForm
             runTicket={runTicket}
             score={score}
-            skinName={skinName}
+            skinName={skin.name}
             locked={locked}
             onSaved={handleSaved}
             onSavedAndRestart={onRestart}
@@ -147,7 +146,7 @@ export function GameOverScreen({
         )}
 
         <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap", justifyContent: "center" }}>
-          {view !== "form" && <GameOverShareButton score={score} bestScore={bestScore} skin={skin} runStats={runStats} />}
+          {view !== "form" && <GameOverShareButton score={score} bestScore={bestScore} skin={skin} runStats={runStats} locked={locked} />}
           <GameOverLinkButton onClick={onHome}>Home / change bike</GameOverLinkButton>
         </div>
       </GlassPanel>

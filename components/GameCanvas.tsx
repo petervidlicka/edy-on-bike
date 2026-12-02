@@ -209,7 +209,6 @@ export function GameCanvas() {
         <GameOverScreen
           score={finalScore}
           bestScore={bestScore}
-          skinName={getSkinById(selectedSkinId).name}
           skin={getSkinById(selectedSkinId)}
           runStats={runStats}
           previousBest={previousBest}

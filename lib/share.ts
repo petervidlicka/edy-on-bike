@@ -28,19 +28,21 @@ export interface SharePayload {
 }
 
 /** A payload that never carries an image, so its share can't end in "downloaded". */
-export type TextSharePayload = Omit<SharePayload, "image">;
+export type TextSharePayload = Omit<SharePayload, "image"> & { image?: undefined };
 
 /**
  * What happened, so the UI can say so: "shared" (a share sheet completed), "copied"
  * (fell back to the clipboard), "cancelled" (the user dismissed the sheet; not an error),
- * "failed" (nothing worked), "downloaded" (an image couldn't go through a share sheet, so
- * the browser saved it instead). A share attempted while another sheet is open is also
- * "cancelled": it is a no-op, not a reason to fall back to the clipboard.
+ * "failed" (nothing worked), "downloaded" (the browser has no file sharing, so it saved the
+ * image instead), "needsTap" (the browser refused the share sheet because the tap that
+ * started it had expired, e.g. after slow image work: ask the user to tap again). A share
+ * attempted while another sheet is open is also "cancelled": it is a no-op, not a reason
+ * to fall back to the clipboard.
  */
-export type ShareResult = "shared" | "copied" | "cancelled" | "failed" | "downloaded";
+export type ShareResult = "shared" | "copied" | "cancelled" | "failed" | "downloaded" | "needsTap";
 
-/** The results a text-only share can end in ("downloaded" only happens to images). */
-export type TextShareResult = Exclude<ShareResult, "downloaded">;
+/** The results a text-only share can end in ("downloaded" and "needsTap" only happen to images). */
+export type TextShareResult = Exclude<ShareResult, "downloaded" | "needsTap">;
 
 /** The environment `shareWith` depends on; injected so tests can fake each branch. */
 export interface ShareEnv {
@@ -51,8 +53,8 @@ export interface ShareEnv {
   webShare?: (payload: SharePayload) => Promise<void>;
   /** Clipboard write, or undefined where unavailable (insecure contexts). */
   copyText?: (text: string) => Promise<void>;
-  /** Whether the browser's share sheet accepts this image as a file (`navigator.canShare({ files })`). */
-  canShareImage?: (image: ShareImage) => boolean;
+  /** Whether the browser's share sheet accepts this exact payload with its image as a file (`navigator.canShare`). */
+  canShareImage?: (payload: SharePayload) => boolean;
   /** Saves the image through the browser's download; throws if it can't. */
   downloadImage?: (image: ShareImage) => void;
 }
@@ -113,9 +115,11 @@ async function tryClipboard(payload: TextSharePayload, env: ShareEnv): Promise<"
 }
 
 /**
- * Image shares: a file through the browser's share sheet when it accepts files, else a
- * download. The native app has no file plugin, so it shares the text and link without the
- * picture. Anything that fails falls through to the text clipboard, like text shares.
+ * Image shares. Browser with file sharing: the file goes through the share sheet, and a
+ * failure there is reported as such (never turned into a surprise download); an expired
+ * tap is "needsTap". Browser without file sharing: a download. The native app has no
+ * file plugin, so it shares the text and link without the picture. When there is no
+ * share route at all, the text clipboard is the last resort.
  */
 async function shareImage(payload: SharePayload, image: ShareImage, env: ShareEnv): Promise<ShareResult> {
   const textOnly = withoutImage(payload);
@@ -123,9 +127,16 @@ async function shareImage(payload: SharePayload, image: ShareImage, env: ShareEn
     const result = await trySheet(env.nativeShare, textOnly, true);
     if (result) return result;
   } else {
-    if (env.webShare && env.canShareImage?.(image)) {
-      const result = await trySheet(env.webShare, payload, false);
-      if (result) return result;
+    if (env.webShare && env.canShareImage?.(payload)) {
+      try {
+        await env.webShare(payload);
+        return "shared";
+      } catch (error) {
+        if (isSilentDismissal(error, false)) return "cancelled";
+        if (error instanceof Error && error.name === "NotAllowedError") return "needsTap";
+        console.warn("[share] Sharing the image failed", error);
+        return "failed";
+      }
     }
     if (env.downloadImage) {
       try {
@@ -149,15 +160,15 @@ export async function shareWith(payload: TextSharePayload, env: ShareEnv): Promi
 export async function shareWith(payload: SharePayload, env: ShareEnv): Promise<ShareResult>;
 export async function shareWith(payload: SharePayload, env: ShareEnv): Promise<ShareResult> {
   if (payload.image) return shareImage(payload, payload.image, env);
-  const native = env.isNative();
-  if (native) {
-    const result = await trySheet(env.nativeShare, payload, true);
+  const text = withoutImage(payload);
+  if (env.isNative()) {
+    const result = await trySheet(env.nativeShare, text, true);
     if (result) return result;
   } else if (env.webShare) {
-    const result = await trySheet(env.webShare, payload, false);
+    const result = await trySheet(env.webShare, text, false);
     if (result) return result;
   }
-  return (await tryClipboard(payload, env)) ?? "failed";
+  return (await tryClipboard(text, env)) ?? "failed";
 }
 
 async function nativeShare(payload: TextSharePayload): Promise<void> {
@@ -209,7 +220,7 @@ export function share(payload: SharePayload): Promise<ShareResult> {
     copyText: canCopy ? (t) => navigator.clipboard.writeText(t) : undefined,
     canShareImage:
       hasNavigator && typeof navigator.canShare === "function"
-        ? (image) => navigator.canShare(toShareData({ image }))
+        ? (p) => navigator.canShare(toShareData(p))
         : undefined,
     downloadImage: typeof document !== "undefined" ? downloadImage : undefined,
   });

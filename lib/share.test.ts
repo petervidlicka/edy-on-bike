@@ -127,14 +127,29 @@ describe("shareWith an image", () => {
     expect(e.downloadImage).not.toHaveBeenCalled();
   });
 
-  it("downloads when the file sheet fails for real", async () => {
+  it("reports a real file-share failure as failed, with no surprise download", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const e = env({
       canShareImage: () => true,
       webShare: vi.fn().mockRejectedValue(new Error("boom")),
       downloadImage: vi.fn(),
     });
-    expect(await shareWith(withImage, e)).toBe("downloaded");
+    expect(await shareWith(withImage, e)).toBe("failed");
+    expect(e.downloadImage).not.toHaveBeenCalled();
+    expect(e.copyText).not.toHaveBeenCalled();
+  });
+
+  it("asks for another tap when the browser says the user activation expired", async () => {
+    const expired = Object.assign(new Error("needs a gesture"), { name: "NotAllowedError" });
+    const e = env({ canShareImage: () => true, webShare: vi.fn().mockRejectedValue(expired), downloadImage: vi.fn() });
+    expect(await shareWith(withImage, e)).toBe("needsTap");
+    expect(e.downloadImage).not.toHaveBeenCalled();
+  });
+
+  it("asks canShare about the same payload it shares", async () => {
+    const canShareImage = vi.fn().mockReturnValue(true);
+    await shareWith(withImage, env({ canShareImage }));
+    expect(canShareImage).toHaveBeenCalledWith(withImage);
   });
 
   it("falls back to the link on the clipboard when the download throws", async () => {

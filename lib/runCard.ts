@@ -75,9 +75,23 @@ function totalTricks(stats: RunStats): number {
   return Object.values(stats.tricks).reduce((sum, tally) => sum + (tally?.total ?? 0), 0);
 }
 
+/** Biomes in one lap of the game's cycle; `RunStats.biomes` appends on every change, so it grows past this on long runs. */
+const BIOME_COUNT = Object.keys(ENVIRONMENTS).length;
+
 /**
- * Picks up to two highlight lines, most impressive first: a combo (x2 and up), the
- * furthest biome (only when the run left the starting one), tricks, grinds, big airs.
+ * "Reached Dubai" while the run is still on its first lap of the biome cycle; once it has
+ * lapped back, "Lap 2 · Suburbs" (naming the biome alone would claim the run only
+ * reached the first one). Null when the run never left its starting biome.
+ */
+function biomeHighlight(biomes: readonly BiomeId[]): string | null {
+  if (biomes.length <= 1) return null;
+  const name = biomeEnvironment(biomes[biomes.length - 1]).name;
+  return biomes.length > BIOME_COUNT ? `Lap ${Math.ceil(biomes.length / BIOME_COUNT)} · ${name}` : `Reached ${name}`;
+}
+
+/**
+ * Picks up to two highlight lines, most impressive first: a combo (x2 and up), how far
+ * round the biomes the run got (only when it left the starting one), tricks, grinds, big airs.
  * A run with none of those still gets a friendly line so the card is never blank.
  * @param stats - The finished run's stats.
  */
@@ -86,9 +100,8 @@ export function pickHighlights(stats: RunStats): string[] {
   if (stats.bestComboMultiplier >= 2) {
     lines.push(`×${formatMultiplier(stats.bestComboMultiplier)} combo · ${stats.bestComboLinks} links`);
   }
-  if (stats.biomes.length > 1) {
-    lines.push(`Reached ${biomeEnvironment(stats.biomes[stats.biomes.length - 1]).name}`);
-  }
+  const biomeLine = biomeHighlight(stats.biomes);
+  if (biomeLine) lines.push(biomeLine);
   const tricks = totalTricks(stats);
   if (tricks > 0) lines.push(tricks === 1 ? "1 trick landed" : `${tricks} tricks landed`);
   if (stats.grinds.total > 0) lines.push(stats.grinds.total === 1 ? "1 grind" : `${stats.grinds.total} grinds`);
@@ -120,18 +133,36 @@ export function buildRunCard({ score, bestScore, skin, runStats }: RunCardInput)
   };
 }
 
-/** Relative luminance below which text on the sky should be light. */
-const DARK_LUMINANCE = 0.4;
+/** WCAG relative luminance of a `#rrggbb` colour. */
+function luminance(hex: string): number {
+  const n = parseInt(hex.slice(1), 16);
+  const channel = (v: number) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel((n >> 16) & 255) + 0.7152 * channel((n >> 8) & 255) + 0.0722 * channel(n & 255);
+}
 
 /**
- * Whether a `#rrggbb` colour is dark enough to need light text on top, so the night
- * biome's card stays legible.
- * @param hex - Six-digit hex colour.
+ * WCAG contrast ratio between two `#rrggbb` colours (1 to 21).
+ * @param a - First colour.
+ * @param b - Second colour.
  */
-export function isDarkColor(hex: string): boolean {
-  const n = parseInt(hex.slice(1), 16);
-  const r = (n >> 16) & 255;
-  const g = (n >> 8) & 255;
-  const b = n & 255;
-  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < DARK_LUMINANCE;
+export function contrastRatio(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/** Text colours the card may use. */
+const INK_CANDIDATES = ["#ffffff", "#27435E", "#0f172a"] as const;
+
+/**
+ * The text colour with the best contrast against the weaker of the sky's two gradient
+ * ends, since the text sits across the whole gradient.
+ * @param sky - Gradient top colour.
+ * @param skyBottom - Gradient bottom colour.
+ */
+export function pickInk(sky: string, skyBottom: string): string {
+  const worst = (ink: string) => Math.min(contrastRatio(ink, sky), contrastRatio(ink, skyBottom));
+  return INK_CANDIDATES.reduce((best, ink) => (worst(ink) > worst(best) ? ink : best));
 }

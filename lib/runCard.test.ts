@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createRunStats } from "@/game/RunStats";
 import { getSkinById } from "@/game/skins";
-import { buildRunCard, isDarkColor, isNewPersonalBest, pickHighlights } from "./runCard";
+import { biomeEnvironment, buildRunCard, contrastRatio, isNewPersonalBest, pickHighlights, pickInk } from "./runCard";
 
 const skin = getSkinById("racer");
 const base = createRunStats("suburban");
@@ -35,6 +35,12 @@ describe("pickHighlights", () => {
     expect(pickHighlights(stats)).toEqual(["×3 combo · 5 links", "Reached Snowy Austria"]);
   });
 
+  it("says which lap a long run is on instead of claiming it only reached the first biome", () => {
+    const lapped = ["suburban" as const, "dubai" as const, "austria" as const, "tokyo" as const, "suburban" as const];
+    expect(pickHighlights({ ...base, biomes: lapped })).toEqual(["Lap 2 · Suburbs"]);
+    expect(pickHighlights({ ...base, biomes: lapped.slice(0, 4) })).toEqual(["Reached Tokyo Nights"]);
+  });
+
   it("counts tricks across kinds and pluralises", () => {
     const tally = { clean: 1, sketchy: 0, total: 1, bestCount: 1 };
     expect(pickHighlights({ ...base, tricks: { backflip: tally } })).toEqual(["1 trick landed"]);
@@ -65,9 +71,18 @@ describe("buildRunCard", () => {
   });
 });
 
-describe("isDarkColor", () => {
-  it("separates the night sky from the day skies", () => {
-    expect(isDarkColor("#0c0e2a")).toBe(true);
-    expect(isDarkColor("#b8c6d4")).toBe(false);
+describe("pickInk", () => {
+  it("reads at 4.5:1 or better over every biome's sky", () => {
+    for (const biome of ["suburban", "dubai", "austria", "tokyo"] as const) {
+      const { sky, skyBottom } = biomeEnvironment(biome).palette;
+      const ink = pickInk(sky, skyBottom);
+      expect(contrastRatio(ink, sky), biome).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(ink, skyBottom), biome).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("uses light text on the night sky", () => {
+    const { sky, skyBottom } = biomeEnvironment("tokyo").palette;
+    expect(pickInk(sky, skyBottom)).toBe("#ffffff");
   });
 });

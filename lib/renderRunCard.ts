@@ -9,7 +9,8 @@
 import { drawSkinPreview } from "@/game/rendering/PlayerRenderer";
 import type { SkinDefinition } from "@/game/types";
 import { color } from "@/components/ui/tokens";
-import { biomeEnvironment, isDarkColor, type RunCardContent } from "./runCard";
+import { traceRoundRect } from "@/game/rendering/drawHelpers";
+import { biomeEnvironment, pickInk, type RunCardContent } from "./runCard";
 
 /** Card size in pixels. */
 export const RUN_CARD_WIDTH = 1200;
@@ -17,6 +18,8 @@ export const RUN_CARD_HEIGHT = 630;
 
 const PAD = 72;
 const GROUND_TOP = 520;
+/** Widest the left-hand text may be: the gap between the margin and the bike panel at x=700. */
+const TEXT_MAX_WIDTH = 700 - PAD - 28;
 const FALLBACK_FONT = "'Arial Rounded MT Bold', 'Trebuchet MS', sans-serif";
 
 /** Reads a next/font family stack from the CSS variable on `<body>`, with a safe fallback. */
@@ -39,10 +42,8 @@ async function loadCardFonts(display: string, body: string): Promise<void> {
   }
 }
 
-function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
-}
+/** Rounded-rect path from arcs: `ctx.roundRect` is missing from the iOS 15 WebView. */
+const roundedRect = traceRoundRect;
 
 /** Draws the selected bike on its own canvas (the preview code clears what it draws on) and returns it. */
 function drawBike(skin: SkinDefinition, w: number, h: number): HTMLCanvasElement {
@@ -56,7 +57,7 @@ function drawBike(skin: SkinDefinition, w: number, h: number): HTMLCanvasElement
 }
 
 /** Sky, then the biome's ground and road along the bottom. */
-function drawScenery(ctx: CanvasRenderingContext2D, content: RunCardContent): { dark: boolean } {
+function drawScenery(ctx: CanvasRenderingContext2D, content: RunCardContent): { ink: string } {
   const { palette } = biomeEnvironment(content.biome);
   const sky = ctx.createLinearGradient(0, 0, 0, GROUND_TOP);
   sky.addColorStop(0, palette.sky);
@@ -71,7 +72,7 @@ function drawScenery(ctx: CanvasRenderingContext2D, content: RunCardContent): { 
   ctx.fillStyle = palette.roadLine;
   for (let x = 24; x < RUN_CARD_WIDTH; x += 120) ctx.fillRect(x, GROUND_TOP + 66, 56, 6);
 
-  return { dark: isDarkColor(palette.sky) };
+  return { ink: pickInk(palette.sky, palette.skyBottom) };
 }
 
 function drawText(
@@ -88,14 +89,14 @@ function drawText(
   ctx.fillText("EDY ON BIKE", PAD, PAD + 36);
 
   ctx.font = `700 26px ${fonts.body}`;
-  ctx.globalAlpha = 0.75;
-  ctx.fillText("SCORE", PAD, 200);
-  ctx.globalAlpha = 1;
+  ctx.fillText("SCORE", PAD, 168);
 
+  // Text must stay left of the bike panel even for a 7-digit score
   ctx.font = `600 170px ${fonts.display}`;
-  ctx.fillText(content.scoreText, PAD - 6, 345);
+  ctx.fillText(content.scoreText, PAD - 6, 305, TEXT_MAX_WIDTH);
 
-  let y = 410;
+  // Everything stays above the horizon (GROUND_TOP) with room to spare
+  let y = 356;
   if (content.badge) {
     ctx.font = `700 28px ${fonts.body}`;
     const w = ctx.measureText(content.badge).width + 44;
@@ -105,12 +106,12 @@ function drawText(
     ctx.fillStyle = color.warnInk;
     ctx.fillText(content.badge, PAD + 22, y + 2);
     ctx.fillStyle = ink;
-    y += 52;
+    y += 56;
   }
 
   ctx.font = `700 34px ${fonts.body}`;
   for (const line of content.highlights) {
-    ctx.fillText(line, PAD, y + 28);
+    ctx.fillText(line, PAD, y, TEXT_MAX_WIDTH);
     y += 46;
   }
 
@@ -167,8 +168,7 @@ export async function renderRunCard(content: RunCardContent, skin: SkinDefinitio
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Couldn't create the image");
 
-  const { dark } = drawScenery(ctx, content);
-  const ink = dark ? color.white : color.navy;
+  const { ink } = drawScenery(ctx, content);
   drawText(ctx, content, fonts, ink);
   drawRider(ctx, content, skin, fonts, ink);
 

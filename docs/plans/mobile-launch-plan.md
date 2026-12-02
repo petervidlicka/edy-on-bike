@@ -126,7 +126,7 @@ Fix these before cutting any App Store or Play Store release build.
 * **Plan:**
   1. Port the ElevenLabs generators from the Prague Driver project (`tools/audio/generate_music.py`, `generate_sfx.py`, `with_keys.sh`) to `scripts/audio/`. They save numbered takes to a git-ignored folder and install the take the owner picks; the API key comes from 1Password and never touches disk.
   2. Generate new 90 s tracks for Austria and Tokyo (style-only prompts, no artist or song names) and install the picked takes at 128 kbps. Suburban and Dubai keep their current tracks. All four are level-matched to −14 LUFS so one fixed music volume suits every biome.
-  3. A generated 90 s track is ~1.4 MB. With the two kept tracks as they are the music totals ~14.5 MB (from ~19 MB); re-encoding the kept tracks at 128 kbps, cut to 90 s, would bring it to under 6 MB.
+  3. A generated 90 s track is ~1.4 MB and the two kept tracks are re-encoded at 128 kbps (~2.4 MB each), bringing the music from ~19 MB to ~7.3 MB.
   4. Add a compact **About / Credits** modal accessible from `StartScreen` listing music & voice credits (the credit lines of the two kept tracks; ElevenLabs, generated on a paid plan, for the generated music and voice), controls reference, and a link to the privacy policy.
   5. Remove untracked source audio files from the local workspace root (`PHENG - TOKYO DRIFT (EDIT).wav`, `austria - Delicate_Case_II_KLICKAUD.mp3`).
 

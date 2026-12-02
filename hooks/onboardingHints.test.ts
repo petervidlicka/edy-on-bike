@@ -5,6 +5,7 @@ import { hintForEvent, isQueueable, QUEUED_HINT_MAX_AGE_MS, takeQueued, type Onb
 const trick = (sketchy: boolean): GameEvent => ({
   type: "trickLanded",
   label: "Backflip",
+  tricks: [{ id: "backflip", count: 1 }],
   points: 100,
   sketchy,
   big: false,

@@ -26,7 +26,7 @@ export function GameOverPrimaryButton({ children, onClick, disabled }: GameOverP
         if (!disabled) onClick();
       }}
       disabled={disabled}
-      style={{ transition: "opacity 0.5s ease" }}
+      style={{ transition: "opacity 0.5s ease", flexShrink: 0 }}
     >
       {children}
     </GlassButton>

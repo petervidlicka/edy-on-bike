@@ -5,7 +5,7 @@
  * toggles. Resuming goes through a short 3-2-1 countdown so a kid isn't thrown
  * back mid-air with no warning.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { Engine } from "@/game/Engine";
 import {
   CONTROL_MODES,
@@ -34,15 +34,24 @@ interface PauseMenuProps {
   onToggleSfx: () => void;
   vibrationOn: boolean;
   onToggleVibration: () => void;
+  /** Restarts into a fresh run; the screen settles the run's missions before it restarts the engine. */
+  onRestart: () => void;
+  /** Leaves the run for the start screen; settles the run's missions first, like `onRestart`. */
+  onHome: () => void;
+  /**
+   * The missions block (live progress), composed by the screen. It sits beside the menu and both
+   * columns shrink with the screen, so a short landscape phone does not grow taller.
+   */
+  missionSlots?: ReactNode;
 }
 
 /**
  * Overlay shown while the player has paused. Mount it only while the engine holds
  * a "user" pause; it owns the keys that act on a paused game (Space or gamepad A
  * resumes without also jumping, Esc/P or gamepad Menu resume or cancel the countdown).
- * @param props - Engine ref plus audio state and toggles to mirror the HUD.
+ * @param props - Engine ref, audio state and toggles to mirror the HUD, the restart / home actions and the optional missions block.
  * @example
- * {userPaused && <PauseMenu engineRef={engineRef} musicMuted={m} sfxMuted={s} onToggleMusic={tm} onToggleSfx={ts} vibrationOn={v} onToggleVibration={tv} />}
+ * {userPaused && <PauseMenu engineRef={engineRef} musicMuted={m} sfxMuted={s} onToggleMusic={tm} onToggleSfx={ts} vibrationOn={v} onToggleVibration={tv} onRestart={restart} onHome={home} />}
  */
 export function PauseMenu({
   engineRef,
@@ -52,6 +61,9 @@ export function PauseMenu({
   onToggleSfx,
   vibrationOn,
   onToggleVibration,
+  onRestart,
+  onHome,
+  missionSlots,
 }: PauseMenuProps) {
   const canVibrate = useCanVibrate();
   const [controlMode, setControlMode] = useControlMode();
@@ -92,17 +104,6 @@ export function PauseMenu({
     // A gamepad press is polled rather than a gesture, so there this does nothing useful.
     engineRef.current?.unlockAudio();
     setCountdown((c) => c ?? COUNTDOWN_START);
-  }, [engineRef]);
-
-  const handleRestart = useCallback(() => {
-    const engine = engineRef.current;
-    if (!engine) return;
-    engine.restart(); // clears the pause and returns to IDLE
-    engine.start();
-  }, [engineRef]);
-
-  const handleHome = useCallback(() => {
-    engineRef.current?.restart();
   }, [engineRef]);
 
   useEffect(() => {
@@ -154,50 +155,55 @@ export function PauseMenu({
       {countdown !== null ? (
         <CountdownOverlay label={countdown} />
       ) : (
-        <GlassPanel style={{ minWidth: "min(300px, 90vw)" }}>
+        <GlassPanel>
           <ScreenTitle>Paused</ScreenTitle>
-          <GlassButton variant="primary" onClick={startResume} style={{ width: "100%" }}>
-            Resume
-          </GlassButton>
-          <GlassButton variant="secondary" onClick={handleRestart} style={{ width: "100%" }}>
-            Restart
-          </GlassButton>
-          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", justifyContent: "center" }}>
-            <GlassButton variant="quiet" onClick={onToggleMusic} aria-pressed={!musicMuted}>
-              Music: {musicMuted ? "Off" : "On"}
-            </GlassButton>
-            <GlassButton variant="quiet" onClick={onToggleSfx} aria-pressed={!sfxMuted}>
-              Sound: {sfxMuted ? "Off" : "On"}
-            </GlassButton>
-            {canVibrate && (
-              <GlassButton variant="quiet" onClick={onToggleVibration} aria-pressed={vibrationOn}>
-                Vibration: {vibrationOn ? "On" : "Off"}
+          <div style={{ display: "flex", justifyContent: "center", alignItems: "flex-start", gap: 24, maxWidth: "100%" }}>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "clamp(8px, 2vh, 16px)", flex: "0 0 auto", width: "min(300px, 100%)" }}>
+              <GlassButton variant="primary" onClick={startResume} style={{ width: "100%" }}>
+                Resume
               </GlassButton>
-            )}
-          </div>
-          {showControls && (
-            <div
-              role="group"
-              aria-label="Controls"
-              style={{ display: "flex", gap: "0.25rem", alignItems: "center", justifyContent: "center", flexWrap: "wrap" }}
-            >
-              <span style={text.label}>Controls</span>
-              {CONTROL_MODES.map((mode) => (
-                <GlassButton
-                  key={mode}
-                  variant="quiet"
-                  onClick={() => setControlMode(mode)}
-                  aria-pressed={controlMode === mode}
-                  style={controlMode === mode ? { fontWeight: 800, textDecoration: "underline" } : undefined}
-                >
-                  {CONTROL_MODE_LABELS[mode]}
+              <GlassButton variant="secondary" onClick={onRestart} style={{ width: "100%" }}>
+                Restart
+              </GlassButton>
+              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", justifyContent: "center" }}>
+                <GlassButton variant="quiet" onClick={onToggleMusic} aria-pressed={!musicMuted}>
+                  Music: {musicMuted ? "Off" : "On"}
                 </GlassButton>
-              ))}
+                <GlassButton variant="quiet" onClick={onToggleSfx} aria-pressed={!sfxMuted}>
+                  Sound: {sfxMuted ? "Off" : "On"}
+                </GlassButton>
+                {canVibrate && (
+                  <GlassButton variant="quiet" onClick={onToggleVibration} aria-pressed={vibrationOn}>
+                    Vibration: {vibrationOn ? "On" : "Off"}
+                  </GlassButton>
+                )}
+              </div>
+              {showControls && (
+                <div
+                  role="group"
+                  aria-label="Controls"
+                  style={{ display: "flex", gap: "0.25rem", alignItems: "center", justifyContent: "center", flexWrap: "wrap" }}
+                >
+                  <span style={text.label}>Controls</span>
+                  {CONTROL_MODES.map((mode) => (
+                    <GlassButton
+                      key={mode}
+                      variant="quiet"
+                      onClick={() => setControlMode(mode)}
+                      aria-pressed={controlMode === mode}
+                      style={controlMode === mode ? { fontWeight: 800, textDecoration: "underline" } : undefined}
+                    >
+                      {CONTROL_MODE_LABELS[mode]}
+                    </GlassButton>
+                  ))}
+                </div>
+              )}
+              <GlassButton variant="quiet" onClick={onHome}>
+                Home / change bike
+              </GlassButton>
             </div>
-          )}
-          <GlassButton variant="quiet" onClick={handleHome}>
-            Home / change bike
-          </GlassButton>
+            {missionSlots}
+          </div>
         </GlassPanel>
       )}
     </div>

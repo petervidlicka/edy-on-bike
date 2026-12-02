@@ -12,12 +12,15 @@ import { GameOverScreen } from "./GameOverScreen";
 import { PauseMenu } from "./PauseMenu";
 import { UnlockToast } from "./UnlockToast";
 import { OnboardingHint } from "./OnboardingHint";
+import { MissionToast } from "./MissionToast";
+import { MissionSlots } from "./MissionSlots";
 import { DebugControls } from "./DebugControls";
 import { useHapticFeedback } from "@/hooks/useHapticFeedback";
 import { haptic } from "@/lib/haptics";
 import { startRun } from "@/lib/leaderboardClient";
 import { useUnlockToast } from "@/hooks/useUnlockToast";
 import { useOnboardingHints } from "@/hooks/useOnboardingHints";
+import { useMissions } from "@/hooks/useMissions";
 
 import { useCheatCode } from "@/hooks/useCheatCode";
 import { useDebugObstaclesFlag } from "@/hooks/useDebugObstaclesFlag";
@@ -98,6 +101,11 @@ export function GameCanvas() {
 
   const unlockToast = useUnlockToast(engineRef, gameState, stats, bestScore, cheatUnlocked);
 
+  // Missions: the mission toast waits while the unlock toast holds the lane
+  const missions = useMissions({
+    engineRef, stats, gameState, finalScore, paused: userPaused, toastHeld: unlockToast !== null,
+  });
+
   // HUD handlers, created once: the HUD and its buttons are memoised on them
   const handleJump = useCallback(() => engineRef.current?.jump(), [engineRef]);
   const handlePause = useCallback(() => engineRef.current?.pause("user"), [engineRef]);
@@ -129,6 +137,18 @@ export function GameCanvas() {
   const handleHome = useCallback(() => {
     engineRef.current?.restart();
   }, [engineRef]);
+
+  // Leaving a run from the pause menu counts its progress: settle before the engine wipes the stats.
+  // (Game over settles itself, so the game-over buttons above stay plain.)
+  const { endRun } = missions;
+  const handlePauseRestart = useCallback(() => {
+    endRun();
+    handleRestart();
+  }, [endRun, handleRestart]);
+  const handlePauseHome = useCallback(() => {
+    endRun();
+    handleHome();
+  }, [endRun, handleHome]);
 
   useEngineInput(engineRef, canvasRef, { allowIdleStart: true, allowPause: true });
 
@@ -192,6 +212,7 @@ export function GameCanvas() {
 
       <UnlockToast message={unlockToast} />
       <OnboardingHint message={hint} />
+      <MissionToast message={missions.toast} />
 
       {userPaused && (
         <PauseMenu
@@ -202,6 +223,9 @@ export function GameCanvas() {
           onToggleSfx={toggleSfx}
           vibrationOn={vibrationOn}
           onToggleVibration={toggleVibration}
+          onRestart={handlePauseRestart}
+          onHome={handlePauseHome}
+          missionSlots={<MissionSlots rows={missions.rows} variant="list" />}
         />
       )}
 
@@ -214,6 +238,16 @@ export function GameCanvas() {
           previousBest={previousBest}
           cheatUnlocked={cheatUnlocked}
           runTicket={runTicket}
+          renderMissions={({ view, locked }) =>
+            missions.result && (
+              <MissionSlots
+                rows={missions.result.rows}
+                variant={view === "form" ? "oneLine" : "compact"}
+                onSkip={missions.canSkip ? missions.skip : undefined}
+                skipDisabled={locked}
+              />
+            )
+          }
           onRestart={handleRestart}
           onHome={handleHome}
         />

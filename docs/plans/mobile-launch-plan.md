@@ -122,10 +122,10 @@ Fix these before cutting any App Store or Play Store release build.
   2. Replace files in `assets/` and `public/`, then run `npm run cap:assets` and verify outputs in `ios/App/App/Assets.xcassets/` and `android/app/src/main/res/mipmap-*/`.
 
 ### 13 · Generated Music, Bundle Compression & In-App Credits
-* **Problem:** The 4 music tracks in `public/` total ~19.2 MB (`music.mp3` 5.8 MB, `music-dubai.mp3` 5.8 MB, `music-tokyo.m4a` 5.6 MB, `music-austria.mp3` 2.0 MB), no credits are recorded for any of them, and the Tokyo track in particular can't be assumed clear for App Store distribution.
+* **Problem:** The 4 music tracks in `public/` total ~19.2 MB (`music.mp3` 5.8 MB, `music-dubai.mp3` 5.8 MB, `music-tokyo.m4a` 5.6 MB, `music-austria.mp3` 2.0 MB), and licensing/attribution needs to be documented before App Store distribution.
 * **Plan:**
   1. Port the ElevenLabs generators from the Prague Driver project (`tools/audio/generate_music.py`, `generate_sfx.py`, `with_keys.sh`) to `scripts/audio/`. They save numbered takes to a git-ignored folder and install the take the owner picks; the API key comes from 1Password and never touches disk.
-  2. Generate new tracks for all four biomes (style-only prompts, no artist or song names), Tokyo first, and install the picked takes at 128 kbps. The origin of the current tracks can't be established, so none of them ships in v1.0.
+  2. Generate new tracks for all four biomes (style-only prompts, no artist or song names), Tokyo first, and install the picked takes at 128 kbps. This replaces all current tracks, so every track in v1.0 has documented rights and a credit line.
   3. At ~2.4 MB per 150 s track this brings the music from ~19 MB to under 10 MB on the native download.
   4. Add a compact **About / Credits** modal accessible from `StartScreen` listing music & voice credits (ElevenLabs, generated on a paid plan), controls reference, and a link to the privacy policy.
   5. Remove untracked source audio files from the local workspace root (`PHENG - TOKYO DRIFT (EDIT).wav`, `austria - Delicate_Case_II_KLICKAUD.mp3`).

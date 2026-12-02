@@ -138,9 +138,10 @@ function drawRider(
   roundedRect(ctx, panel.x, panel.y, panel.w, panel.h, 36);
   ctx.fill();
 
-  const bikeW = 360;
-  const bikeH = 240;
-  ctx.drawImage(drawBike(skin, bikeW, bikeH), panel.x + (panel.w - bikeW) / 2, panel.y + 36);
+  // The preview code fits the bike to the canvas and lets the rider's head run past the top of that
+  // fit box, so a square canvas (taller than the bike needs) leaves the room that keeps the head whole.
+  const bikeSize = 300;
+  ctx.drawImage(drawBike(skin, bikeSize, bikeSize), panel.x + (panel.w - bikeSize) / 2, panel.y + 12);
 
   ctx.fillStyle = ink;
   ctx.font = `700 30px ${fonts.body}`;

@@ -146,7 +146,8 @@ export function GameOverScreen({
         )}
 
         <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap", justifyContent: "center" }}>
-          {view !== "form" && <GameOverShareButton score={score} bestScore={bestScore} skin={skin} runStats={runStats} locked={locked} />}
+          {/* Shown in every view: runs that make the board open on the name form, and those are the ones worth sharing */}
+          <GameOverShareButton score={score} bestScore={bestScore} skin={skin} runStats={runStats} locked={locked} />
           <GameOverLinkButton onClick={onHome}>Home / change bike</GameOverLinkButton>
         </div>
       </GlassPanel>

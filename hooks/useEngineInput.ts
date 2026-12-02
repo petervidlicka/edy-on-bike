@@ -137,6 +137,7 @@ export function useEngineInput(
     };
 
     const handleTouchMove = (e: TouchEvent) => {
+      if (isModalOpen()) return;
       e.preventDefault();
       router.touchMove(toPoints(e.changedTouches));
     };

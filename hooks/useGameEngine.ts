@@ -5,6 +5,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Engine } from "@/game/Engine";
+import { resolutionQuery } from "@/game/rendering/resolution";
 import type { EngineOptions, PauseReason } from "@/game/Engine";
 import type { GameEvent } from "@/game/events";
 import { GameState } from "@/game/types";
@@ -73,7 +74,7 @@ export function useGameEngine(
   options: UseGameEngineOptions = {},
 ): GameEngineHandle {
   const engineRef = useRef<Engine | null>(null);
-  // One store per hook instance, so two mounted engines (backdrop + race) never share numbers
+  // One store per hook instance, so two mounted engines never share numbers
   const [stats] = useState(createEngineStats);
   const [finalScore, setFinalScore] = useState(0);
   // Persisted; the saved value arrives right after hydration and the effects below push it to the engine
@@ -125,7 +126,23 @@ export function useGameEngine(
     const handleResize = () => engine.resize(window.innerWidth, window.innerHeight);
     window.addEventListener("resize", handleResize);
 
+    // Browser zoom already fires "resize", but moving the window to a monitor with another
+    // pixel ratio does not. A "(resolution: Ndppx)" query only matches the current ratio, so it
+    // fires once when the ratio changes and must be re-armed for the new value.
+    let dprQuery: MediaQueryList | null = null;
+    const handleDprChange = () => {
+      engine.refreshPixelRatio();
+      watchDpr();
+    };
+    const watchDpr = () => {
+      dprQuery?.removeEventListener("change", handleDprChange);
+      dprQuery = typeof window.matchMedia === "function" ? window.matchMedia(resolutionQuery(window.devicePixelRatio)) : null;
+      dprQuery?.addEventListener("change", handleDprChange);
+    };
+    watchDpr();
+
     return () => {
+      dprQuery?.removeEventListener("change", handleDprChange);
       engine.destroy();
       engineRef.current = null;
       window.removeEventListener("resize", handleResize);

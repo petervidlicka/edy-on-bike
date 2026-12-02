@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Camera, cameraPivotX, getViewBounds, MIN_CAMERA_ZOOM } from "./Camera";
+import { REFERENCE_GROUND_Y } from "./worldReference";
 
 const W = 1000;
 const H = 600;
@@ -26,6 +27,26 @@ describe("Camera", () => {
     expect(camera.zoom).toBe(MIN_CAMERA_ZOOM);
     camera.update(100_000, null, GROUND);
     expect(camera.zoom).toBe(1);
+  });
+
+  it("zooms by the reference sky height, so every world height zooms the same for the same rider height", () => {
+    const rise = REFERENCE_GROUND_Y * 1.4; // well past the phone's top margin
+    const zooms = [REFERENCE_GROUND_Y, 450, 800].map((ground) => {
+      const camera = new Camera();
+      camera.update(100_000, ground - rise, ground);
+      return camera.zoom;
+    });
+    expect(zooms[0]).toBeLessThan(1);
+    expect(zooms[1]).toBe(zooms[0]);
+    expect(zooms[2]).toBe(zooms[0]);
+    // The phone is unchanged: 292 px of sky, zoom starts past 82% of it (239.44)
+    expect(REFERENCE_GROUND_Y).toBe(292);
+    const below = new Camera();
+    below.update(100_000, REFERENCE_GROUND_Y - 239, REFERENCE_GROUND_Y);
+    expect(below.zoom).toBe(1);
+    const above = new Camera();
+    above.update(100_000, REFERENCE_GROUND_Y - 292, REFERENCE_GROUND_Y);
+    expect(above.zoom).toBeCloseTo(239.44 / 292, 9);
   });
 
   it("maps world points through the pivot and ground line", () => {

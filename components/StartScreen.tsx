@@ -2,8 +2,10 @@
  * Idle-state overlay: title, bike picker, unlock progress and the way into a run
  * (Start button, Space, gamepad A or a tap on the scene) or into multiplayer.
  */
+import { useState } from "react";
 import Link from "next/link";
 import { SkinId } from "@/game/types";
+import { CreditsModal } from "./CreditsModal";
 import { SkinPicker } from "./SkinPicker";
 import { UnlockProgress } from "./UnlockProgress";
 import { isMultiplayerEnabled } from "@/lib/multiplayerConfig";
@@ -46,6 +48,7 @@ export function StartScreen({
   onStart,
 }: StartScreenProps) {
   const hasGamepad = useGamepadConnected();
+  const [aboutOpen, setAboutOpen] = useState(false);
 
   return (
     <div
@@ -104,8 +107,20 @@ export function StartScreen({
               MULTIPLAYER
             </Link>
           )}
+          <GlassButton
+            variant="quiet"
+            onClick={() => setAboutOpen(true)}
+            // Space on a focused button must open About, not reach the jump handler that starts a run
+            onKeyDown={(e) => {
+              if (e.code === "Space") e.stopPropagation();
+            }}
+          >
+            About
+          </GlassButton>
         </div>
       </GlassPanel>
+      {/* Sibling of the panel: inside it, clicks would bubble to the tap-to-start handler */}
+      {aboutOpen && <CreditsModal onClose={() => setAboutOpen(false)} />}
     </div>
   );
 }

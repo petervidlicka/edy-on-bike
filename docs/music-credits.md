@@ -7,7 +7,7 @@ The source for the music section of the in-app credits screen (PR 4.2 in
 | File | Biome | Title | Artist | Source | Licence |
 |---|---|---|---|---|---|
 | `public/music.mp3` | Suburban | Isle Of Tiles | Ian Aisling | Uppbeat, https://uppbeat.io/c/ian-aisling | Uppbeat licence |
-| `public/music-dubai.mp3` | Dubai | Tank Tank | To be filled in | Uppbeat | Uppbeat licence |
+| `public/music-dubai.mp3` | Dubai | Tank Tank | Ian Aisling | Uppbeat, https://uppbeat.io/c/ian-aisling | Uppbeat licence |
 | `public/music-austria.mp3` | Austria | Generated for this game | ElevenLabs (generated) | `scripts/audio/generate_music.py`, candidate `austria_c`, take 1 | ElevenLabs Terms of Service, generated on a paid plan, commercial use allowed (https://elevenlabs.io/terms-of-use) |
 | `public/music-tokyo.mp3` | Tokyo | Generated for this game | ElevenLabs (generated) | `scripts/audio/generate_music.py`, candidate `tokyo_b`, take 1 | ElevenLabs Terms of Service, generated on a paid plan, commercial use allowed (https://elevenlabs.io/terms-of-use) |
 

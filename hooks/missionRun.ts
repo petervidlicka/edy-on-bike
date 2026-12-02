@@ -141,3 +141,28 @@ export function settleRun(
   });
   return { missions: settlement.state, result: { rows, completedCount: settlement.completed.length } };
 }
+
+/**
+ * The skip rule: a mission may be skipped only between runs, on the game-over screen of a run
+ * that counted, and at most once per settled run (the next settlement grants a new skip). Skipping
+ * mid-run is not offered, because the new mission would be measured against the run in progress
+ * and could complete at once.
+ * @param result - The settled run's result; null for an unranked run or when no run has ended.
+ * @param skipUsed - Whether this settled run's skip has already been spent.
+ */
+export function skipAllowed(result: RunMissionResult | null, skipUsed: boolean): boolean {
+  return result !== null && !skipUsed;
+}
+
+/**
+ * Updates a game-over result after a skip: the skipped slot shows its new mission measured
+ * against an empty run (so it reads 0 / N and can only count from the next run); other rows stay.
+ * @param result - The result being shown.
+ * @param slot - The skipped slot.
+ * @param missions - The missions after the skip.
+ */
+export function applySkipToResult(result: RunMissionResult, slot: number, missions: MissionsState): RunMissionResult {
+  const fresh = buildRows(missions, progressFor(missions, EMPTY_RUN_STATS, 0)).find((row) => row.slot === slot);
+  if (!fresh) return result;
+  return { ...result, rows: result.rows.map((row) => (row.slot === slot ? fresh : row)) };
+}

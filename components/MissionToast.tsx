@@ -51,7 +51,7 @@ export function MissionToast({ message }: { message: string | null }) {
       {message && (
         <div style={pillStyle}>
           <span aria-hidden="true" style={{ color: color.success }}>✓</span>
-          <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{message}</span>
+          <span style={{ overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>{message}</span>
         </div>
       )}
     </div>

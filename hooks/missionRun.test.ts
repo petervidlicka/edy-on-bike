@@ -1,9 +1,14 @@
+/**
+ * Tests for the pure mission rules: rows, completion detection, settlement and the skip rule.
+ */
 import { describe, expect, it } from "vitest";
-import { createInitialMissions, getMission, type MissionsState } from "@/game/Missions";
+import { createInitialMissions, getMission, skipMission, type MissionsState } from "@/game/Missions";
 import { toSlots } from "@/game/missions/logic";
 import { applyGameEvent, createRunStats, type RunContext, type RunStats } from "@/game/RunStats";
 import type { GameEvent } from "@/game/events";
-import { buildRows, createRunId, findNewlyCompleted, sameProgress, settleRun } from "./missionRun";
+import {
+  applySkipToResult, buildRows, createRunId, findNewlyCompleted, sameProgress, settleRun, skipAllowed,
+} from "./missionRun";
 
 /** Deterministic rng; the tests never depend on which missions it picks, only on the rules. */
 const rng = () => 0.37;
@@ -79,6 +84,30 @@ describe("settleRun", () => {
   it("counts the progress of a run that ended early (restart from the pause menu)", () => {
     const { result } = settleRun(STATE, "run-4", runWith([]), 310, rng);
     expect(result?.rows[2].done).toBe(true);
+  });
+});
+
+describe("skipAllowed", () => {
+  it("allows one skip per settled run and none for unranked runs", () => {
+    const { result } = settleRun(STATE, "run-5", runWith([]), 0, rng);
+    expect(skipAllowed(result, false)).toBe(true);
+    expect(skipAllowed(result, true)).toBe(false);
+    expect(skipAllowed(null, false)).toBe(false);
+  });
+});
+
+describe("applySkipToResult", () => {
+  it("shows the replacement of a skipped slot at zero progress and leaves other rows", () => {
+    const { missions, result } = settleRun(STATE, "run-6", runWith([]), 310, rng);
+    if (!result) throw new Error("expected a result");
+    const skipped = skipMission(missions, 1, rng);
+    const next = applySkipToResult(result, 1, skipped);
+    expect(next.rows[1].id).toBe(skipped.active[1].id);
+    expect(next.rows[1].id).not.toBe("backflip-1");
+    expect(next.rows[1].progress).toBe(0);
+    expect(next.rows[1].done).toBe(false);
+    expect(next.rows[0]).toBe(result.rows[0]);
+    expect(next.rows[2]).toBe(result.rows[2]);
   });
 });
 

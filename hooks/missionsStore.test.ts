@@ -1,3 +1,6 @@
+/**
+ * Tests for the missions store: stable snapshots, saving, blocked saves and cross-tab reloads.
+ */
 import { describe, expect, it, vi } from "vitest";
 import { MISSIONS_STORAGE_KEY, createInitialMissions } from "@/game/Missions";
 import { createMissionsStore } from "./missionsStore";
@@ -69,5 +72,25 @@ describe("createMissionsStore", () => {
     storage.data.set(MISSIONS_STORAGE_KEY, JSON.stringify({ ...createInitialMissions(rng), completedCount: 7 }));
     store.invalidate();
     expect(store.getState().completedCount).toBe(7);
+  });
+
+  it("adopts a state another tab saved when reloading", () => {
+    const storage = fakeStorage();
+    const store = createMissionsStore(() => storage, rng, quietLogger());
+    store.getState();
+    storage.data.set(MISSIONS_STORAGE_KEY, JSON.stringify({ ...createInitialMissions(rng), completedCount: 9 }));
+    const listener = vi.fn();
+    store.subscribe(listener);
+    store.reload();
+    expect(store.getState().completedCount).toBe(9);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the in-memory state when storage cannot hold it", () => {
+    const store = createMissionsStore(() => null, rng, quietLogger());
+    const state = { ...store.getState(), completedCount: 3 };
+    store.commit(state);
+    store.reload();
+    expect(store.getState()).toBe(state);
   });
 });

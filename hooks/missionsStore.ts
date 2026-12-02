@@ -23,6 +23,12 @@ export interface MissionsStore {
   commit(next: MissionsState): void;
   /** Saves the current missions without changing them (a first visit's fresh draw must stick). */
   persist(): void;
+  /**
+   * Re-reads storage and, if another tab changed the missions, adopts that state and wakes the
+   * listeners. Call before settling or skipping so a change made in another tab is not overwritten.
+   * Does nothing while storage is unavailable or the last save failed (memory is then the newest copy).
+   */
+  reload(): void;
   /** Forgets the loaded state and wakes the listeners so it is re-read (another tab wrote it). */
   invalidate(): void;
 }
@@ -53,14 +59,18 @@ export function createMissionsStore(
   const listeners = new Set<() => void>();
   let loaded: { state: MissionsState; saveBlocked: boolean } | null = null;
   let reportedSaveFailure = false;
+  // True when memory may be newer than storage (unavailable storage, failed save): never reload over it
+  let memoryIsNewest = false;
 
   const resolveStorage = (): MissionsStorage => {
     try {
-      return getStorage() ?? UNAVAILABLE_STORAGE;
+      const storage = getStorage();
+      if (storage) return storage;
     } catch (error) {
       logger.warn("Missions: storage access denied", error);
-      return UNAVAILABLE_STORAGE;
     }
+    memoryIsNewest = true;
+    return UNAVAILABLE_STORAGE;
   };
 
   const ensureLoaded = (): { state: MissionsState; saveBlocked: boolean } => {
@@ -75,6 +85,7 @@ export function createMissionsStore(
   const save = (state: MissionsState, saveBlocked: boolean): void => {
     if (saveBlocked) return;
     const result = saveMissions(resolveStorage(), state);
+    memoryIsNewest = !result.ok;
     if (!result.ok && !reportedSaveFailure) {
       reportedSaveFailure = true;
       logger.warn("Missions: could not save progress", result.error);
@@ -100,6 +111,13 @@ export function createMissionsStore(
     persist() {
       const current = ensureLoaded();
       save(current.state, current.saveBlocked);
+    },
+    reload() {
+      if (!loaded || memoryIsNewest) return;
+      const fresh = loadMissions(resolveStorage(), rng);
+      if (memoryIsNewest || JSON.stringify(fresh.state) === JSON.stringify(loaded.state)) return;
+      loaded = { state: fresh.state, saveBlocked: fresh.saveBlocked };
+      notify();
     },
     invalidate() {
       loaded = null;

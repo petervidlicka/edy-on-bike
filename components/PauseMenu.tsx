@@ -39,8 +39,8 @@ interface PauseMenuProps {
   /** Leaves the run for the start screen; settles the run's missions first, like `onRestart`. */
   onHome: () => void;
   /**
-   * The missions block (live progress, Skip), composed by the screen. It sits beside the menu
-   * when there is room, so a short landscape phone does not grow taller, and below it otherwise.
+   * The missions block (live progress), composed by the screen. It sits beside the menu and both
+   * columns shrink with the screen, so a short landscape phone does not grow taller.
    */
   missionSlots?: ReactNode;
 }
@@ -157,8 +157,8 @@ export function PauseMenu({
       ) : (
         <GlassPanel>
           <ScreenTitle>Paused</ScreenTitle>
-          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", alignItems: "flex-start", gap: "clamp(8px, 2vh, 16px) 24px" }}>
-            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "clamp(8px, 2vh, 16px)", width: "min(300px, 90vw)" }}>
+          <div style={{ display: "flex", justifyContent: "center", alignItems: "flex-start", gap: 24, maxWidth: "100%" }}>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "clamp(8px, 2vh, 16px)", flex: "0 1 300px", minWidth: 0 }}>
               <GlassButton variant="primary" onClick={startResume} style={{ width: "100%" }}>
                 Resume
               </GlassButton>

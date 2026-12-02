@@ -221,7 +221,7 @@ export function GameCanvas() {
           onToggleVibration={toggleVibration}
           onRestart={handlePauseRestart}
           onHome={handlePauseHome}
-          missionSlots={<MissionSlots rows={missions.rows} variant="list" onSkip={missions.skip} />}
+          missionSlots={<MissionSlots rows={missions.rows} variant="list" />}
         />
       )}
 
@@ -233,7 +233,16 @@ export function GameCanvas() {
           previousBest={previousBest}
           cheatUnlocked={cheatUnlocked}
           runTicket={runTicket}
-          missionSlots={missions.result && <MissionSlots rows={missions.result.rows} variant="compact" />}
+          renderMissions={({ view, locked }) =>
+            missions.result && (
+              <MissionSlots
+                rows={missions.result.rows}
+                variant={view === "form" ? "oneLine" : "compact"}
+                onSkip={missions.canSkip ? missions.skip : undefined}
+                skipDisabled={locked}
+              />
+            )
+          }
           onRestart={handleRestart}
           onHome={handleHome}
         />

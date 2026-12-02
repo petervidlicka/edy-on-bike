@@ -29,8 +29,11 @@ interface GameOverScreenProps {
    * run that can't be ranked (debug course, cheat code): those get no save option.
    */
   runTicket: Promise<string | null> | null;
-  /** What this run did to the missions (compact slots), composed by the screen; shown in the summary and form views. */
-  missionSlots?: ReactNode;
+  /**
+   * Builds the missions block, composed by the screen. Called for the summary and form views
+   * (the denser form gets a one-line version) with the input lockout, so Skip can respect it.
+   */
+  renderMissions?: (context: { view: "summary" | "form"; locked: boolean }) => ReactNode;
   /** Starts a new run immediately. */
   onRestart: () => void;
   /** Returns to the start screen (bike picker, multiplayer link). */
@@ -48,7 +51,7 @@ const LEADERBOARD_FETCH_GRACE_MS = 1500;
  * <GameOverScreen score={420} bestScore={900} skinName="Racer" runTicket={ticket} onRestart={restart} onHome={home} />
  */
 export function GameOverScreen({
-  score, bestScore, skinName, previousBest, cheatUnlocked, runTicket, missionSlots, onRestart, onHome,
+  score, bestScore, skinName, previousBest, cheatUnlocked, runTicket, renderMissions, onRestart, onHome,
 }: GameOverScreenProps) {
   const board = useGameOverLeaderboard();
   const lockoutActive = useInputLockout(GAME_OVER_LOCKOUT_MS);
@@ -114,7 +117,7 @@ export function GameOverScreen({
           />
         )}
 
-        {view !== "leaderboard" && missionSlots}
+        {view !== "leaderboard" && renderMissions?.({ view, locked })}
 
         {view === "summary" && (
           <GameOverSummary

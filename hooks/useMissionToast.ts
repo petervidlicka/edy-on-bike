@@ -1,17 +1,20 @@
 /**
- * Queue for the in-run "Mission complete" toast: one toast at a time, so two missions finished
- * together read one after the other, and a hold-back flag so it never shares the screen lane
- * with the bike-unlock toast (that one wins; a toast it cut short comes back afterwards).
+ * React side of the in-run "Mission complete" toast: runs the timers for the pure queue in
+ * `missionToastQueue`, and holds the toast back while another toast occupies the screen lane
+ * (the bike-unlock toast wins; a toast it cut short comes back afterwards).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  advanceToasts,
+  EMPTY_TOAST_QUEUE,
+  enqueueToasts,
+  finishCurrentToast,
+  yieldToastLane,
+  type ToastQueue,
+} from "./missionToastQueue";
 
 /** How long each toast stays on screen. */
 const TOAST_MS = 2500;
-
-/** Text of the toast for a mission. */
-export function missionToastText(title: string): string {
-  return `Mission complete: ${title}`;
-}
 
 /** Handle returned by `useMissionToast`. */
 export interface MissionToastHandle {
@@ -19,13 +22,12 @@ export interface MissionToastHandle {
   message: string | null;
   /** Queues toasts for the given mission titles. */
   enqueue: (titles: readonly string[]) => void;
-  /** Drops the visible toast and everything queued (the run ended). */
+  /** Drops the visible toast and everything queued (the run ended or stopped counting). */
   clear: () => void;
 }
 
 /**
- * @param held - True while another toast occupies the lane; the visible toast goes back to the
- *   front of the queue and nothing new is shown until this is false again.
+ * @param held - True while another toast occupies the lane.
  * @returns The text to show plus `enqueue` and `clear`.
  * @example
  * const toast = useMissionToast(unlockToast !== null);
@@ -33,8 +35,7 @@ export interface MissionToastHandle {
  */
 export function useMissionToast(held: boolean): MissionToastHandle {
   const [message, setMessage] = useState<string | null>(null);
-  const queueRef = useRef<string[]>([]);
-  const currentRef = useRef<string | null>(null);
+  const queueRef = useRef<ToastQueue>(EMPTY_TOAST_QUEUE);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const heldRef = useRef(held);
   // Held in a ref so the timer can chain into the next toast without a dependency loop
@@ -42,14 +43,13 @@ export function useMissionToast(held: boolean): MissionToastHandle {
 
   useEffect(() => {
     pumpRef.current = () => {
-      if (timerRef.current || heldRef.current) return;
-      const next = queueRef.current.shift();
-      if (next === undefined) return;
-      currentRef.current = next;
-      setMessage(next);
+      const next = advanceToasts(queueRef.current, heldRef.current);
+      if (next === queueRef.current) return;
+      queueRef.current = next;
+      setMessage(next.current);
       timerRef.current = setTimeout(() => {
         timerRef.current = null;
-        currentRef.current = null;
+        queueRef.current = finishCurrentToast(queueRef.current);
         setMessage(null);
         pumpRef.current();
       }, TOAST_MS);
@@ -62,26 +62,22 @@ export function useMissionToast(held: boolean): MissionToastHandle {
       pumpRef.current();
       return;
     }
-    // Yield the lane: put the visible toast back so it is shown in full later
+    if (queueRef.current.current === null) return;
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = null;
-    if (currentRef.current !== null) {
-      queueRef.current.unshift(currentRef.current);
-      currentRef.current = null;
-      setMessage(null);
-    }
+    queueRef.current = yieldToastLane(queueRef.current);
+    setMessage(null);
   }, [held]);
 
   const enqueue = useCallback((titles: readonly string[]) => {
-    queueRef.current.push(...titles.map(missionToastText));
+    queueRef.current = enqueueToasts(queueRef.current, titles);
     pumpRef.current();
   }, []);
 
   const clear = useCallback(() => {
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = null;
-    queueRef.current = [];
-    currentRef.current = null;
+    queueRef.current = EMPTY_TOAST_QUEUE;
     setMessage(null);
   }, []);
 

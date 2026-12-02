@@ -10,11 +10,13 @@ import { HUD } from "./HUD";
 import { GameOverScreen } from "./GameOverScreen";
 import { PauseMenu } from "./PauseMenu";
 import { UnlockToast } from "./UnlockToast";
+import { OnboardingHint } from "./OnboardingHint";
 import { DebugControls } from "./DebugControls";
 import { useHapticFeedback } from "@/hooks/useHapticFeedback";
 import { haptic } from "@/lib/haptics";
 import { startRun } from "@/lib/leaderboardClient";
 import { useUnlockToast } from "@/hooks/useUnlockToast";
+import { useOnboardingHints } from "@/hooks/useOnboardingHints";
 
 import { useCheatCode } from "@/hooks/useCheatCode";
 import { useDebugObstaclesFlag } from "@/hooks/useDebugObstaclesFlag";
@@ -58,12 +60,17 @@ export function GameCanvas() {
   // Leaderboard ticket for the current run (see startRun); null when the run can't be ranked
   const [runTicket, setRunTicket] = useState<Promise<string | null> | null>(null);
 
+  // One-time hints: off on the debug course (the engine also skips its approach events there)
+  // and while the pause menu is up. userPaused is declared above.
+  const { onGameEvent: hintsOnGameEvent, hint } = useOnboardingHints(gameState, userPaused, !debugObstacles);
+
   const onGameEvent = useCallback((event: GameEvent) => {
     hapticsOnGameEvent(event);
+    hintsOnGameEvent(event);
     // Debug courses and cheat runs still play, they just never reach the public board.
     // The engine decides: it also owns the restart paths (pause menu included) that clear a cheat.
     if (event.type === "runStart") setRunTicket(event.ranked ? startRun() : null);
-  }, [hapticsOnGameEvent]);
+  }, [hapticsOnGameEvent, hintsOnGameEvent]);
 
   const { engineRef, stats, finalScore, trickFeedback, musicMuted, sfxMuted, toggleMusic, toggleSfx } =
     useGameEngine(canvasRef, {
@@ -180,6 +187,7 @@ export function GameCanvas() {
       )}
 
       <UnlockToast message={unlockToast} />
+      <OnboardingHint message={hint} />
 
       {userPaused && (
         <PauseMenu

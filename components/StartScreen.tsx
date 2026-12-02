@@ -75,7 +75,7 @@ export function StartScreen({
       >
         <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
           <ScreenTitle as="h1">Edy on Bike</ScreenTitle>
-          <p style={text.body}>Jump and double-jump to avoid obstacles</p>
+          <p style={text.body}>Jump, grind &amp; chain tricks across 4 worlds</p>
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>

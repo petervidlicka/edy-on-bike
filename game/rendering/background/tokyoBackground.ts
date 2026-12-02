@@ -13,7 +13,7 @@ import type { ViewBounds } from "../../Camera";
 import { drawWalkingPerson } from "./shared";
 import { cachedGradient, fillTransformed, glow, hash01, drawSprite, drawCachedText, fillWindowGrid, drawFlagPole, fillFlagBand, flagWave, type TextLabel } from "../drawHelpers";
 import { sceneTimeMs } from "../sceneClock";
-import { getRenderScale } from "../resolution";
+import { getRenderScale, MAX_SPRITE_SCALE } from "../resolution";
 
 /** y fractions of the konbini's shelves. */
 const KONBINI_SHELF_Y = [0.56, 0.72, 0.88];
@@ -38,7 +38,7 @@ const signCache = new Map<string, HTMLCanvasElement>();
 /** Floor for sign supersampling so tiny glyphs stay crisp on 1x screens. */
 const MIN_SIGN_SCALE = 2;
 /** The scale baked into each cached sign (stored per canvas, so drawing divides by the right one). */
-const signScale = (): number => Math.max(MIN_SIGN_SCALE, getRenderScale());
+const signScale = (): number => Math.min(MAX_SPRITE_SCALE, Math.max(MIN_SIGN_SCALE, getRenderScale()));
 const signScales = new WeakMap<HTMLCanvasElement, number>();
 
 /**
@@ -330,8 +330,13 @@ export function drawNeonReflections(ctx: CanvasRenderingContext2D, view: ViewBou
 /** Cached tower bodies; bounded so a long run can't grow it without limit. */
 const towerCache = new Map<string, HTMLCanvasElement>();
 
-/** Tower bodies stop gaining detail past 2x, and memory grows with the square of the scale. */
-const MAX_TOWER_SCALE = 2;
+/**
+ * Tower bodies are drawn up to 3 device px per world unit: past that their flat walls and 5-unit
+ * window grid gain nothing visible, and memory grows with the square of the scale. Worst case is
+ * 64 cached towers; the largest neon building is about 82 x 216 units, i.e. 246 x 648 px = ~0.64 MB
+ * at 3x, so at most ~41 MB in all (~18 MB at the old 2x cap); typical towers are smaller.
+ */
+const MAX_TOWER_SCALE = 3;
 const towerScale = (): number => Math.min(MAX_TOWER_SCALE, getRenderScale());
 /** Effective scales the caches currently hold (see syncTokyoCaches). */
 let cachedSignScale = 0;

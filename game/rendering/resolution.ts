@@ -1,7 +1,7 @@
 /**
- * Backing-store resolution for the game canvas. The game draws in CSS-pixel "logical"
- * units; on HiDPI screens the canvas gets proportionally more real pixels so it stays
- * sharp, and a base transform maps logical units onto them. This file holds the pure
+ * Backing-store resolution for the game canvas. The game draws in "world units" (see
+ * worldView.ts); on HiDPI screens the canvas gets proportionally more real pixels so it
+ * stays sharp, and a base transform maps world units onto them. This file holds the pure
  * sizing maths plus the one piece of shared state (the current render scale) that
  * offscreen sprite caches read, so they rasterise at the density the screen needs.
  * Only one Engine is mounted at a time today (the multiplayer backdrop and race canvas
@@ -11,6 +11,19 @@
 
 /** Highest device-pixel ratio we render at; beyond 3x the extra detail isn't visible. */
 export const MAX_RENDER_SCALE = 3;
+
+/**
+ * Highest density, in device pixels per world unit, that offscreen sprite/label/neon
+ * caches rasterise at. On a big desktop the true density is dpr x world scale (e.g.
+ * 2.27 x 2 = 4.5); a cached sprite's memory grows with the square of this (about 0.4 MB
+ * for a typical 100 x 60 unit sprite at 4x), so capping at 4 keeps a full 160-entry
+ * sprite cache within tens of MB. Past 4x the extra detail on small cached art isn't
+ * visible. Tower bodies keep their own, lower cap (they are large flat-shaded rectangles).
+ */
+export const MAX_SPRITE_SCALE = 4;
+
+/** Granularity of the cache-density quantisation, see {@link quantizeRenderScale}. */
+export const CACHE_SCALE_STEP = 0.5;
 
 /** Granularity of a budget-limited scale, so dragging a big window doesn't change it every pixel. */
 export const BUDGET_SCALE_STEP = 0.25;
@@ -75,9 +88,25 @@ export function getRenderScale(): number {
 }
 
 /**
- * Records the engine's render scale. Module-level because sprite helpers have no handle
- * on the Engine; caches compare their own effective scale against it before reuse.
- * @param scale - Nominal uniform scale from {@link computeBackingSize}.
+ * Rounds a device-pixels-per-world-unit density up to a {@link CACHE_SCALE_STEP}. The world
+ * scale changes continuously while a window is dragged, and every distinct render scale
+ * invalidates the sprite caches; stepping it bounds the rebuilds to a handful per drag.
+ * Rounding up (never down) keeps cached art at least as sharp as needed.
+ * @param density - backing scale x world scale; invalid or <= 1 counts as 1.
+ * @returns The quantised density, >= 1.
+ * @example
+ * quantizeRenderScale(2.27); // 2.5
+ */
+export function quantizeRenderScale(density: number): number {
+  if (!Number.isFinite(density) || density <= 1) return 1;
+  return Math.max(1, Math.ceil(density / CACHE_SCALE_STEP - 1e-9) * CACHE_SCALE_STEP);
+}
+
+/**
+ * Records the engine's render scale (device pixels per world unit, quantised by the
+ * caller). Module-level because sprite helpers have no handle on the Engine; caches
+ * compare their own effective scale against it before reuse.
+ * @param scale - Density from {@link quantizeRenderScale}.
  * @returns True if the value actually changed.
  */
 export function setRenderScale(scale: number): boolean {

@@ -72,6 +72,7 @@ export function useEngineInput(
 
     const handleKeyDown = (e: KeyboardEvent) => {
       const engine = engineRef.current;
+      engine?.unlockAudio();
       // Esc/P only pause here; resuming is the pause menu's job (it shows the countdown).
       if (allowPause && (e.code === "Escape" || e.code === "KeyP") && !e.repeat) {
         if (!isTyping(e.target)) engine?.pause("user");
@@ -93,23 +94,35 @@ export function useEngineInput(
     // Gamepad presses never repeat, so a held button can't skip the crash or queue tricks
     const handleGamepad = (e: GamepadPressEvent) => {
       const { button } = e.detail;
+      // Presses come from a requestAnimationFrame poll, not a user gesture, so this cannot unlock
+      // a suspended context; it only helps where the browser already allows audio
+      engineRef.current?.unlockAudio();
       if (button === "A") jumpIfAllowed();
       else if (button === "Start" && allowPause) engineRef.current?.pause("user");
       else if (button === "Up" || button === "Down" || button === "Left" || button === "Right") trick(button);
     };
 
     const handleTouch = (e: TouchEvent) => {
+      engineRef.current?.unlockAudio();
       if (isTyping(e.target) || isButton(e.target)) return;
       e.preventDefault();
       jumpIfAllowed();
     };
 
+    // touchend (not touchstart) is what grants user activation on iOS; attach on window so taps
+    // on sibling HUD buttons (JumpButton, TrickDpad, AudioControls) also unlock an interrupted context
+    const handleUnlock = () => engineRef.current?.unlockAudio();
+
     window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("touchend", handleUnlock, { passive: true });
+    window.addEventListener("click", handleUnlock);
     const removeGamepad = addGamepadPressListener(handleGamepad);
     const canvas = canvasRef.current;
     canvas?.addEventListener("touchstart", handleTouch, { passive: false });
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("touchend", handleUnlock);
+      window.removeEventListener("click", handleUnlock);
       removeGamepad();
       canvas?.removeEventListener("touchstart", handleTouch);
     };

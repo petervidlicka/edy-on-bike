@@ -36,11 +36,16 @@ const MIN_TRANSITION_DURATION = 240; // 4s at 60fps
 /** Duration of the music crossfade in milliseconds. */
 const MUSIC_CROSSFADE_MS = 3000;
 
+/** How long before a biome change its music track is announced for preloading. */
+const MUSIC_PRELOAD_LEAD_MS = 10_000;
+
 // ── Events emitted by update() for Engine to act on ──
 
 export interface EnvUpdateResult {
   /** If set, a transition into this biome just started (Engine announces it as an event). */
   biomeStarted?: BiomeId;
+  /** If set, the next biome's track is due soon: Engine should warm it up (once per biome). */
+  musicPreload?: string;
   /** If set, Engine should crossfade music to the new track. */
   musicCrossfade?: { track: string; durationMs: number };
   /** If set, a transition just started, from the biome being left to the one coming in. */
@@ -61,6 +66,8 @@ export class EnvironmentManager {
   private currentBiomeIndex = 0;
   /** Run time at which the next biome is due; pushed back when a biome is forced early. */
   private nextBiomeAtMs = BIOME_DURATION_MS;
+  /** Whether the upcoming biome's music has already been announced for preloading. */
+  private musicPreloadAnnounced = false;
   /** Steady-state skyline passes per drawer, so a frame outside a transition allocates nothing. */
   private steadyPasses = new Map<SkylineDrawFn, readonly SkylinePass[]>();
 
@@ -109,6 +116,13 @@ export class EnvironmentManager {
       }
     }
 
+    // Warm up the next biome's music shortly before it is needed
+    if (!this.transitioning && !this.musicPreloadAnnounced && elapsedMs >= this.nextBiomeAtMs - MUSIC_PRELOAD_LEAD_MS) {
+      this.musicPreloadAnnounced = true;
+      const upcoming = BIOME_CYCLE[(this.currentBiomeIndex + 1) % BIOME_CYCLE.length];
+      if (upcoming.musicTrack !== this.currentEnv.musicTrack) result.musicPreload = upcoming.musicTrack;
+    }
+
     // Advance transition
     if (this.transitioning) {
       this.transitionProgress += dt / this.transitionDuration;
@@ -126,6 +140,7 @@ export class EnvironmentManager {
     this.currentEnv = SUBURBAN_ENVIRONMENT;
     this.currentBiomeIndex = 0;
     this.nextBiomeAtMs = BIOME_DURATION_MS;
+    this.musicPreloadAnnounced = false;
     this.fromEnv = null;
     this.toEnv = null;
     this.transitionProgress = 0;
@@ -233,6 +248,7 @@ export class EnvironmentManager {
   /** Moves on to the next biome in the cycle and starts the transition into it. */
   private advanceBiome(): EnvironmentDefinition {
     this.currentBiomeIndex++;
+    this.musicPreloadAnnounced = false;
     const nextEnv = BIOME_CYCLE[this.currentBiomeIndex % BIOME_CYCLE.length];
     this.startTransition(nextEnv);
     return nextEnv;

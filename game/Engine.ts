@@ -91,6 +91,11 @@ export interface EngineOptions {
    */
   rng?: { random(): number };
   multiplayer?: MultiplayerAdapter;
+  /**
+   * Fetch the first music track as soon as the engine exists. Set it for engines that will
+   * play a run (single-player, multiplayer race), not for an idle backdrop.
+   */
+  prefetchMusic?: boolean;
 }
 
 export class Engine {
@@ -149,7 +154,7 @@ export class Engine {
   /** Trick landing hooks, built once; `player` is refreshed each frame since restart/resize replace it. */
   private readonly trickCtx: TrickContext;
   private callbacks: EngineCallbacks;
-  private sound = new SoundManager();
+  private readonly sound: SoundManager;
   /** The ambulance that may follow a crash, with the one-rescue-per-run rule and the IDDQD cheat. */
   private rescue: AmbulanceSequence;
   private skin: SkinDefinition = getSkinById("default");
@@ -166,6 +171,7 @@ export class Engine {
   private boost: TrickBoost | null = null;
 
   constructor(canvas: HTMLCanvasElement, callbacks: EngineCallbacks, options?: EngineOptions) {
+    this.sound = new SoundManager({ prefetchMusic: options?.prefetchMusic ?? false });
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d")!;
     this.callbacks = callbacks;
@@ -287,6 +293,15 @@ export class Engine {
     }
     // The loop is stopped while paused; setting the canvas size cleared it, so redraw the frozen frame.
     if (this.isPaused()) this.render();
+  }
+
+  /**
+   * Resumes a suspended or interrupted audio context and repeats a music start that gave up.
+   * Call it synchronously inside real user gestures (touchend, key press, pause-menu Resume
+   * press): iOS only honours resume() there. A no-op when audio is already running.
+   */
+  unlockAudio(): void {
+    this.sound.unlockAudio();
   }
 
   start(): void {
@@ -502,6 +517,7 @@ export class Engine {
   private progressBiomes(dt: number, widestView: ViewBounds): void {
     const envResult = this.envManager.update(dt, this.elapsedMs);
     if (envResult.biomeStarted) this.emit({ type: "biomeChanged", biome: envResult.biomeStarted });
+    if (envResult.musicPreload) this.sound.preloadMusic(envResult.musicPreload);
     if (envResult.musicCrossfade) {
       this.sound.crossfadeTo(envResult.musicCrossfade.track, envResult.musicCrossfade.durationMs);
     }

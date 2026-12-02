@@ -62,7 +62,7 @@ export function MultiplayerGameCanvas({
       // Engine already calls adapter.sendCrashed() in its gameOver() method
       onGameOver: () => setCrashed(true),
       onGameEvent,
-      createEngineOptions: () => ({ rng: new SeededRNG(seed), multiplayer: adapter }),
+      createEngineOptions: () => ({ rng: new SeededRNG(seed), multiplayer: adapter, prefetchMusic: true }),
       onEngineCreated: (engine) => {
         const localPlayer = players.find((p) => p.id === localPlayerId);
         engine.setSkin(getSkinById(localPlayer?.skinId ?? "default"));

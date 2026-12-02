@@ -67,6 +67,7 @@ export function GameCanvas() {
 
   const { engineRef, stats, finalScore, trickFeedback, musicMuted, sfxMuted, toggleMusic, toggleSfx } =
     useGameEngine(canvasRef, {
+      createEngineOptions: () => ({ prefetchMusic: true }),
       onGameOver: (finalScore, engine) => {
         setGameState(GameState.GAME_OVER);
         // Remember the best from before this run so the unlock bar can animate from it

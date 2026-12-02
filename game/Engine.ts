@@ -302,6 +302,7 @@ export class Engine {
       if (!this.boost) this.player.x = Math.floor(this.canvasW * PLAYER_X_RATIO);
       for (const obs of this.obstacles) obs.y += dy;
       for (const ft of this.floatingTexts) ft.y += dy;
+      this.dust.clear();
       this.rescue.shiftY(dy);
       this.shiftCrashBy(dy);
     }
@@ -378,10 +379,11 @@ export class Engine {
     }
     if (this.state === GameState.RUNNING) {
       const prevCount = this.player.jumpCount;
+      const wasOnSurface = this.player.isOnGround || this.player.ridingObstacle !== null;
       jumpPlayer(this.player);
       if (this.player.jumpCount > prevCount) {
         this.sound.playJump(prevCount === 1);
-        if (prevCount === 0) this.puffDust(this.player.y + this.player.height, DUST_TAKEOFF_STRENGTH);
+        if (wasOnSurface) this.puffDust(this.player.y + this.player.height, DUST_TAKEOFF_STRENGTH);
         if (prevCount === 0 && isRampLaunch(true, this.player)) this.sound.playRampLaunch();
       }
       // Jumping off the top ends the grind right away rather than on the next frame
@@ -481,13 +483,15 @@ export class Engine {
     const trickCtx = this.trickCtx;
     trickCtx.player = this.player;
     this.landingSurfaceY = this.groundY;
+    // Spawned after the ramp step below, so a landing on a ramp is painted at the rider's wheels, not the road
+    let groundLandingDust = -1;
 
     // Trick landing checks — unified to support combos (pose + flip simultaneously)
     if (wasAirborne && this.player.isOnGround) {
       const hadFlip = wasBackflipping;
       const hadPose = this.player.activeTrick !== TrickType.NONE;
       this.landingSurfaceY = Math.min(this.groundY, this.player.y + this.player.height);
-      this.puffDust(this.landingSurfaceY, dustStrengthForFall(prevVelocityY));
+      groundLandingDust = dustStrengthForFall(prevVelocityY);
       if (processTrickLanding(trickCtx, hadFlip, hadPose, prevBackflipAngle, prevFlipDirection, FULL_FLIP, FLIP_TOLERANCE, SKETCHY_TOLERANCE)) return;
       this.sound.playLandThump();
     }
@@ -508,6 +512,7 @@ export class Engine {
     const onSurface = this.player.isOnGround || this.player.ridingObstacle !== null;
     processRampInteractions(this.player, this.obstacles, this.groundY, dt);
     processRidingState(this.player);
+    if (groundLandingDust >= 0) this.puffDust(this.player.y + this.player.height, groundLandingDust);
     if (isRampLaunch(onSurface, this.player)) {
       this.sound.playRampLaunch();
       this.puffDust(this.player.y + this.player.height, DUST_TAKEOFF_STRENGTH);
@@ -530,7 +535,7 @@ export class Engine {
           const landFlip = this.player.isBackflipping;
           const landPose = this.player.activeTrick !== TrickType.NONE;
           this.landingSurfaceY = obs.y;
-          this.puffDust(obs.y, dustStrengthForFall(this.player.velocityY));
+          this.puffDust(obs.y, dustStrengthForFall(prevVelocityY));
           if (processTrickLanding(trickCtx, landFlip, landPose, this.player.backflipAngle, this.player.flipDirection, FULL_FLIP, FLIP_TOLERANCE, SKETCHY_TOLERANCE)) return;
           this.sound.playLandThump();
           this.player.ridingObstacle = obs;
@@ -800,7 +805,7 @@ export class Engine {
       drawObstacle(ctx, obs, palette, this.sceneMs);
     }
 
-    drawDustPuffs(ctx, this.dust, palette.ground);
+    drawDustPuffs(ctx, this.dust, palette.road);
 
     // Draw ghost players (multiplayer)
     if (this.multiplayer) {

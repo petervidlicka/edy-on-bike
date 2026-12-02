@@ -83,6 +83,26 @@ describe("DustPuffs", () => {
   });
 });
 
+describe("frame-rate independence", () => {
+  it("12 steps of dt 1 match 24 steps of dt 0.5, and both expire together", () => {
+    const a = new DustPuffs(seeded());
+    const b = new DustPuffs(seeded());
+    a.spawn(100, 400, 0.7);
+    b.spawn(100, 400, 0.7);
+    for (let i = 0; i < 12; i++) a.update(1, 5);
+    for (let i = 0; i < 24; i++) b.update(0.5, 5);
+    a.puffs.forEach((p, i) => {
+      expect(p.active).toBe(b.puffs[i].active);
+      expect(p.x).toBeCloseTo(b.puffs[i].x, 0);
+      expect(p.y).toBeCloseTo(b.puffs[i].y, 0);
+    });
+    for (let i = 0; i < 20; i++) a.update(1, 5);
+    for (let i = 0; i < 40; i++) b.update(0.5, 5);
+    expect(live(a)).toHaveLength(0);
+    expect(live(b)).toHaveLength(0);
+  });
+});
+
 describe("dustStrengthForFall", () => {
   it("clamps between the minimum and 1", () => {
     expect(dustStrengthForFall(0)).toBe(0.3);

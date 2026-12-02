@@ -10,9 +10,11 @@
 export const DUST_POOL_SIZE = 28;
 /** Puffs per burst: a weak burst gets the minimum, a full-strength one the maximum. */
 export const DUST_BURST_MIN = 3;
+/** Puffs in a full-strength burst. */
 export const DUST_BURST_MAX = 5;
 /** Lifetime range in 60fps frame units (18 to 30 frames is 0.3 to 0.5 s). */
 export const DUST_LIFE_MIN = 18;
+/** Longest puff lifetime in frames (0.5 s at 60 fps). */
 export const DUST_LIFE_MAX = 30;
 /** Per-frame velocity retention, so puffs slow into a lazy drift. */
 const DUST_DRAG = 0.94;

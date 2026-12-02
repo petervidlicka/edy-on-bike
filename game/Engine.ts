@@ -567,7 +567,8 @@ export class Engine {
 
   /** Tells the UI when the first ramp / rideable of the run is close, for the one-time hints. */
   private emitApproachHints(): void {
-    if (this.debugCourse.active) return;
+    // Nobody shows the hints in multiplayer or on the debug course; once both fired there is nothing left to find
+    if (this.multiplayer || this.debugCourse.active || this.approachHints.done) return;
     const riderFront = this.player.x + this.player.width;
     for (const obs of this.obstacles) {
       const kind = obs.ramp ? "ramp" : obs.rideable ? "rideable" : null;

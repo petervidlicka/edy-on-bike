@@ -60,8 +60,9 @@ export function GameCanvas() {
   // Leaderboard ticket for the current run (see startRun); null when the run can't be ranked
   const [runTicket, setRunTicket] = useState<Promise<string | null> | null>(null);
 
-  // One-time hints; the engine never emits obstacleApproaching on the debug course
-  const { onGameEvent: hintsOnGameEvent, hint } = useOnboardingHints(gameState);
+  // One-time hints: off on the debug course (the engine also skips its approach events there)
+  // and while the pause menu is up. userPaused is declared above.
+  const { onGameEvent: hintsOnGameEvent, hint } = useOnboardingHints(gameState, userPaused, !debugObstacles);
 
   const onGameEvent = useCallback((event: GameEvent) => {
     hapticsOnGameEvent(event);

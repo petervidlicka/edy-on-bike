@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GameEvent } from "@/game/events";
-import { hintForEvent, type OnboardingHintId } from "./onboardingHints";
+import { hintForEvent, isQueueable, QUEUED_HINT_MAX_AGE_MS, takeQueued, type OnboardingHintId } from "./onboardingHints";
 
 const trick = (sketchy: boolean): GameEvent => ({
   type: "trickLanded",
@@ -34,5 +34,19 @@ describe("hintForEvent", () => {
 
   it("ignores unrelated events", () => {
     expect(hintForEvent({ type: "revive" }, none)).toBeNull();
+  });
+});
+
+describe("queued hints", () => {
+  it("queues only approach hints", () => {
+    expect(isQueueable("ramp")).toBe(true);
+    expect(isQueueable("rideable")).toBe(true);
+    expect(isQueueable("trick")).toBe(false);
+  });
+
+  it("releases a fresh queued hint and drops a stale or missing one", () => {
+    expect(takeQueued({ id: "ramp", queuedAtMs: 100 }, 100 + QUEUED_HINT_MAX_AGE_MS)).toBe("ramp");
+    expect(takeQueued({ id: "ramp", queuedAtMs: 100 }, 101 + QUEUED_HINT_MAX_AGE_MS)).toBeNull();
+    expect(takeQueued(null, 0)).toBeNull();
   });
 });

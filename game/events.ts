@@ -9,6 +9,7 @@
 import type { BiomeId } from "./environments/types";
 import type { CrashVariantId } from "./crashes/types";
 import type { ObstacleType } from "./types";
+import type { ApproachKind } from "./ApproachHintTrigger";
 
 /** Why a trick chain ended. */
 export type ComboEndReason = "expired" | "sketchy" | "crash";
@@ -45,7 +46,7 @@ export type GameEvent =
   | { type: "crash"; variant: CrashVariantId }
   | { type: "revive" }
   | { type: "biomeChanged"; biome: BiomeId }
-  | { type: "obstacleApproaching"; kind: "ramp" | "rideable" };
+  | { type: "obstacleApproaching"; kind: ApproachKind };
 
 /** Receives every engine event; used by React screens for haptics, toasts, etc. */
 export type GameEventHandler = (event: GameEvent) => void;

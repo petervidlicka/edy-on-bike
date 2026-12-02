@@ -18,9 +18,9 @@ Two generation modes, because it is not yet known which sounds better for this c
           fill it from the ElevenLabs voice library (no ids are invented here).
 A set's default mode is in voice.json; `--mode` overrides it for one run.
 
-The voice is undecided. `--audition` makes the same three `audition_lines` for every voice in
+The chosen voice is `cool_older_kid`. `--audition` makes the same three `audition_lines` for every voice in
 `voices` (kid voices of different ages) into `scripts/audio_sources/elevenlabs_voice/_audition/
-<voice>/`, so the owner can listen, pick one and set `voice` in voice.json before generating.
+<voice>/`, so the owner can listen and compare voices again, then set `voice` in voice.json.
 
 Generating writes `scripts/audio_sources/elevenlabs_voice/<set>/<line>_take_NN.mp3` (git-ignored),
 never the game's files. A manifest there remembers what each line's takes were made from, so lines
@@ -692,7 +692,7 @@ def require_key() -> str:
 def run_audition(config: Config, args: argparse.Namespace) -> int:
     """Make the same few lines with every candidate voice, into separate folders to listen to.
 
-    Why: the character's voice is undecided; hearing the voices on identical lines is the fastest
+    Why: comparing candidate voices; hearing the voices on identical lines is the fastest
     way to choose. Sound-effects mode uses each voice's description; speech mode (--mode speech)
     needs its voice_id and skips voices that still have the placeholder (a dry run previews them).
     Each clip is fingerprinted like a set's lines, so editing a voice description or an audition

@@ -1,9 +1,9 @@
 {
-  "_comment": "Edy's voice clips, made by scripts/audio/generate_voice.py (format in its docstring). Edy is a kid: every line is playful and excited, never in real distress. Pick a voice with --audition, set 'voice' below, then generate.",
+  "_comment": "Edy's voice clips, made by scripts/audio/generate_voice.py (format in its docstring). Edy is a kid: every line is playful and excited, never in real distress. The voice was picked by ear from an --audition run; change 'voice' below to switch.",
   "sfx_model": "eleven_text_to_sound_v3",
   "speech_model": "eleven_multilingual_v2",
   "style": "Isolated short vocal clip of a child, close-mic, completely dry with no reverb or echo, no music, no background noise. Playful, excited and family-friendly.",
-  "voice": "energetic_boy",
+  "voice": "cool_older_kid",
   "voices": {
     "energetic_boy": {
       "description": "The speaker is an energetic boy of about 8, bright, bouncy and gleeful.",

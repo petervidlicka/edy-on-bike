@@ -105,7 +105,7 @@ character:
   The `voice_id` values in `voice.json` are placeholders (`REPLACE_WITH_VOICE_ID...`): pick voices
   in the ElevenLabs voice library, add them to the account if needed, and paste their ids.
 
-Pick the voice first: `npm run audio:voice -- --audition` makes the same three lines for every
+The chosen voice is `cool_older_kid` (picked by ear). To compare voices again: `npm run audio:voice -- --audition` makes the same three lines for every
 candidate kid voice (`--voices energetic_boy cool_older_kid` for some; `--mode speech` once ids
 are filled in). Listen, then set `"voice"` in `voice.json` and generate the sets. Use `--mode
 speech|sfx` to override a set's mode for one run. Audition clips are fingerprinted like the sets:

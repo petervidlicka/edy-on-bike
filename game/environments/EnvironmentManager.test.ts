@@ -138,6 +138,13 @@ describe("EnvironmentManager", () => {
       expect(manager.update(1, 3 * BIOME_MS - 20_000).musicPreload).toBe("/music-tokyo.m4a");
     });
 
+    it("announces the suburban track on the lap from the last biome back to the first", () => {
+      const manager = new EnvironmentManager();
+      skipTo(manager, 3); // tokyo, the last biome in the cycle
+      expect(manager.getCurrentEnvironment().id).toBe("tokyo");
+      expect(manager.update(1, BIOME_MS - 10_000).musicPreload).toBe("/music.mp3");
+    });
+
     it("starts over after a reset", () => {
       const manager = new EnvironmentManager();
       manager.update(1, 50_000);

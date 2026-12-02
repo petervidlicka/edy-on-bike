@@ -35,7 +35,7 @@ Playing rules live in `game/voiceLines.ts` (chance, priority) and `game/VoiceMan
 | `clean-trick-<n>` | A trick (or grind link) lands cleanly | 35 % | "Woohoo!", "Yeah!", "Awesome!" |
 | `big-trick-<n>` | Big trick, chain multiplier 3x+, or a x3+ combo ends | 100 % | "Whoa!", "Did you see that?!", "Sick!" |
 | `sketchy-<n>` | Wobbly landing | 70 % | "Whoa-whoa-whoa!", "Phew!", "That was close!" |
-| `big-air-<n>` | A jump goes so high the camera zooms out | 80 % | "Whoa, whoa, whoooa!", "Too high, too high!" |
+| `big-air-<n>` | A ramp or container launch high enough for a clear camera zoom-out | 80 % | "Whoa, whoa, whoooa!", "Waaaah!" |
 | `crash-<n>` | Any crash | 80 % | "Ouch!", "Oops!", "Ow ow ow!" |
 | `crash-faceplant-<n>` | Faceplant (optional) | 80 % | e.g. "Mmph!" |
 | `crash-tree-hang-<n>` | Stuck in a tree (optional) | 80 % | e.g. "Help!" |

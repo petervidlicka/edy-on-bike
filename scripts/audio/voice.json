@@ -154,7 +154,7 @@
       ]
     },
     "big-air": {
-      "target": 3,
+      "target": 2,
       "takes": 3,
       "duration": 2.0,
       "mode": "sfx",
@@ -163,11 +163,6 @@
           "id": "whoa-whoa-whoa",
           "text": "Whoa, whoa, whoooa!",
           "prompt": "A kid lets out a wobbly, rising \"Whoa, whoa, whoooa!\" as he flies much higher than he expected, a little scared but thrilled, comic"
-        },
-        {
-          "id": "too-high",
-          "text": "Too high, too high!",
-          "prompt": "A kid yelps a nervous, giggly \"Too high, too high!\" while soaring through the air"
         },
         {
           "id": "waaah",

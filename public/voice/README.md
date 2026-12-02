@@ -5,7 +5,9 @@ empty: lines light up as clips are added, with no code change.
 
 ## Adding a clip
 
-1. Record or source the line (see `docs/plans/07-voice-lines.md` for ideas and licensing).
+1. Record or source the line (see `docs/plans/07-voice-lines.md` for ideas and licensing), or
+   generate it with ElevenLabs: `scripts/audio/README.md` covers the tool, which also does steps
+   2 to 5 below on install.
 2. Process it to mono MP3, trimmed and loudness-normalised (needs ffmpeg: `brew install ffmpeg`):
    ```bash
    ffmpeg -i in.wav -af "silenceremove=start_periods=1:start_threshold=-45dB,areverse,silenceremove=start_periods=1:start_threshold=-45dB,areverse,loudnorm=I=-16:TP=-1.5" -ac 1 -ar 44100 -b:a 64k out.mp3

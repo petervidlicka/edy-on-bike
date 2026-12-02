@@ -11,6 +11,10 @@
     "cap:ios": "npx cap open ios",
     "cap:android": "npx cap open android",
     "voice:manifest": "node scripts/voice-manifest.mjs",
+    "audio:check": "python3 scripts/audio/generate_music.py --check && python3 scripts/audio/generate_voice.py --check",
+    "audio:list": "python3 scripts/audio/generate_music.py --list && python3 scripts/audio/generate_voice.py --list",
+    "audio:music": "scripts/with_keys.sh python3 scripts/audio/generate_music.py",
+    "audio:voice": "scripts/with_keys.sh python3 scripts/audio/generate_voice.py",
     "cap:assets": "npx @capacitor/assets generate --ios --android --iconBackgroundColor '#18181b' --splashBackgroundColor '#18181b' && node scripts/icons/android-adaptive.mjs",
     "test": "vitest run",
     "icons:render": "node scripts/icons/prepare-original.mjs"

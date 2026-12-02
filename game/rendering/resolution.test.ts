@@ -2,7 +2,22 @@
  * Unit tests for the backing-store sizing maths and the shared render-scale state.
  */
 import { describe, expect, it } from "vitest";
-import { BUDGET_SCALE_STEP, computeBackingSize, getRenderScale, MAX_BACKING_PIXELS, resolutionQuery, setRenderScale } from "./resolution";
+import { BUDGET_SCALE_STEP, computeBackingSize, getRenderScale, MAX_BACKING_PIXELS, quantizeRenderScale, resolutionQuery, setRenderScale } from "./resolution";
+
+describe("quantizeRenderScale", () => {
+  it("rounds up to half steps so continuous resizes change it rarely", () => {
+    expect(quantizeRenderScale(1)).toBe(1);
+    expect(quantizeRenderScale(2)).toBe(2);
+    expect(quantizeRenderScale(2.01)).toBe(2.5);
+    expect(quantizeRenderScale(2.27)).toBe(2.5);
+    expect(quantizeRenderScale(4.5)).toBe(4.5);
+    expect(quantizeRenderScale(0.4)).toBe(1);
+    expect(quantizeRenderScale(NaN)).toBe(1);
+    const distinct = new Set<number>();
+    for (let d = 2; d <= 4; d += 0.01) distinct.add(quantizeRenderScale(d));
+    expect(distinct.size).toBeLessThanOrEqual(5);
+  });
+});
 
 describe("computeBackingSize", () => {
   it("uses the device pixel ratio", () => {

@@ -13,7 +13,7 @@ import type { ViewBounds } from "../../Camera";
 import { drawWalkingPerson } from "./shared";
 import { cachedGradient, fillTransformed, glow, hash01, drawSprite, drawCachedText, fillWindowGrid, drawFlagPole, fillFlagBand, flagWave, type TextLabel } from "../drawHelpers";
 import { sceneTimeMs } from "../sceneClock";
-import { getRenderScale } from "../resolution";
+import { getRenderScale, MAX_SPRITE_SCALE } from "../resolution";
 
 /** y fractions of the konbini's shelves. */
 const KONBINI_SHELF_Y = [0.56, 0.72, 0.88];
@@ -38,7 +38,7 @@ const signCache = new Map<string, HTMLCanvasElement>();
 /** Floor for sign supersampling so tiny glyphs stay crisp on 1x screens. */
 const MIN_SIGN_SCALE = 2;
 /** The scale baked into each cached sign (stored per canvas, so drawing divides by the right one). */
-const signScale = (): number => Math.max(MIN_SIGN_SCALE, getRenderScale());
+const signScale = (): number => Math.min(MAX_SPRITE_SCALE, Math.max(MIN_SIGN_SCALE, getRenderScale()));
 const signScales = new WeakMap<HTMLCanvasElement, number>();
 
 /**

@@ -3,7 +3,7 @@
  * combo meter): box mapping, polygons, rounded boxes, contact shadows, round-capped
  * strokes, soft glows and deterministic noise.
  */
-import { getRenderScale } from "./resolution";
+import { getRenderScale, MAX_SPRITE_SCALE } from "./resolution";
 
 /** A canvas point as [x, y]. */
 export type Pt = [number, number];
@@ -238,11 +238,13 @@ const MAX_CACHED_SPRITES = 160;
 const MIN_SPRITE_SCALE = 2;
 
 /**
- * Sprite density follows the screen: at least 2x, more on HiDPI. The camera never zooms
- * in past 1x, so the device scale is the most a sprite is ever magnified.
+ * Sprite density follows the screen: at least 2x, up to {@link MAX_SPRITE_SCALE} on HiDPI or
+ * big windows. The camera never zooms in past 1x, so device pixels per world unit is the most
+ * a sprite is ever magnified. The render scale arrives already quantised, so this value only
+ * changes in coarse steps while a window is resized.
  */
 function spriteScale(): number {
-  return Math.max(MIN_SPRITE_SCALE, getRenderScale());
+  return Math.min(MAX_SPRITE_SCALE, Math.max(MIN_SPRITE_SCALE, getRenderScale()));
 }
 
 /** Draws a sprite's art into its own context; (0, 0) is the art's top-left, `w`×`h` its box. */

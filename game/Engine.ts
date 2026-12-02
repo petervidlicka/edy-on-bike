@@ -22,8 +22,8 @@ import { TrickScoring } from "./TrickScoring";
 import { AmbulanceSequence } from "./AmbulanceSequence";
 import { createPlayer, updatePlayer, jumpPlayer, startBackflip, startFrontflip, startSuperman, startNoHander } from "./Player";
 import { BiomeScenery } from "./BiomeScenery";
-import { applyGameEvent, createRunStats } from "./RunStats";
-import type { RunStats } from "./RunStats";
+import { applyGameEvent, createRunStats, markUnranked } from "./RunStats";
+import type { RunContext, RunStats } from "./RunStats";
 import {
   drawPlayer, drawObstacle, drawFloatingText, drawAmbulance, drawReviveFlash, resolveDisplayFont,
 } from "./rendering";
@@ -107,9 +107,11 @@ export class Engine {
   private state: GameState = GameState.IDLE;
   private envManager = new EnvironmentManager();
   private player = createPlayer(0, 0);
+  /** Facts about the current run, folded from every emitted event (see `getRunStats`). */
+  /** The debug biome skip was used since the last restart; keeps the run's stats unranked from start(). */
+  private biomeSkipped = false;
+  private runStats: RunStats = createRunStats(this.envManager.getCurrentEnvironment().id, "single");
   /** Parallax layers and weather, including the hand-off between biomes. */
-  /** Facts about the current run, folded from every emitted event. */
-  private runStats: RunStats = createRunStats(this.envManager.getCurrentEnvironment().id);
   private scenery = new BiomeScenery(this.envManager.getCurrentEnvironment(), 0, 0, 0);
   private obstacles: ObstacleInstance[] = [];
   private speed: number = INITIAL_SPEED;
@@ -186,12 +188,13 @@ export class Engine {
     this.random = this.rng.random.bind(this.rng);
     if (options?.multiplayer) {
       this.multiplayer = options.multiplayer;
+      this.runStats = createRunStats(this.envManager.getCurrentEnvironment().id, "multiplayer");
       this.boost = new TrickBoost();
     }
     this.trickCtx = {
       player: this.player,
       onCrash: (underRotated) => this.startCrash({ kind: "badLanding", underRotated, surfaceY: this.landingSurfaceY }),
-      onAwardBonus: (label, bonus, sketchy, tricks) => this.scoring.award(label, bonus, tricks, sketchy),
+      onAwardBonus: (label, bonus, tricks, sketchy) => this.scoring.award(label, bonus, tricks, sketchy),
     };
     // Getters, not values: the player and canvas size are replaced on restart/resize
     this.scoring = new TrickScoring({
@@ -302,6 +305,11 @@ export class Engine {
     if (this.isPaused()) this.render();
   }
 
+  /** Where and how the run is played, for the stats reducer (a runStart resets them with this). */
+  private runContext(): RunContext {
+    return { biome: this.envManager.getCurrentEnvironment().id, mode: this.multiplayer ? "multiplayer" : "single" };
+  }
+
   /**
    * Resumes a suspended or interrupted audio context and repeats a music start that gave up.
    * Call it synchronously inside real user gestures (touchend, key press, pause-menu Resume
@@ -311,8 +319,13 @@ export class Engine {
     this.sound.unlockAudio();
   }
 
-  /** Facts about the current run so far (read-only; replaced, never mutated, as events arrive). */
-  getRunStats(): Readonly<RunStats> {
+  /**
+   * Facts about the current run so far. Valid from `restart()` (an empty run in the starting
+   * biome, so the start screen never shows the previous run) through game over, where it
+   * holds the finished run until the next restart. Deeply read-only; replaced, never mutated,
+   * as events arrive, so hold on to the result only for a moment.
+   */
+  getRunStats(): RunStats {
     return this.runStats;
   }
 
@@ -325,6 +338,7 @@ export class Engine {
     this.sound.voice.preload();
     this.callbacks.onStateChange(this.state);
     this.emit({ type: "runStart", ranked: !this.rescue.cheatActive && !this.debugCourse.active });
+    if (this.biomeSkipped) this.runStats = markUnranked(this.runStats);
   }
 
   restart(): void {
@@ -347,6 +361,9 @@ export class Engine {
     this.obstacles = [];
     this.floatingTexts = [];
     this.envManager.reset();
+    this.biomeSkipped = false;
+    const { biome, mode } = this.runContext();
+    this.runStats = createRunStats(biome, mode);
     this.boost?.reset();
     this.camera.reset();
     this.bigAir.reset();
@@ -710,7 +727,7 @@ export class Engine {
    * who listens.
    */
   private emit(event: GameEvent): void {
-    this.runStats = applyGameEvent(this.runStats, event, this.envManager.getCurrentEnvironment().id);
+    this.runStats = applyGameEvent(this.runStats, event, this.runContext());
     const cue = voiceCueFor(event);
     if (cue) this.sound.voice.say(cue.event, { variant: cue.variant });
     if (event.type === "trickLanded") {
@@ -861,6 +878,7 @@ export class Engine {
     this.sound.playUnlock();
   }
   activateIddqd(): void {
+    this.runStats = markUnranked(this.runStats);
     this.rescue.activateCheat(this.state === GameState.CRASHING);
     this.floatingTexts.push({
       text: GOD_MODE_TEXT,
@@ -946,6 +964,8 @@ export class Engine {
   }
 
   forceNextBiome(): void {
+    this.biomeSkipped = true;
+    this.runStats = markUnranked(this.runStats);
     const result = this.envManager.forceNextBiome();
     if (result.biomeStarted) this.emit({ type: "biomeChanged", biome: result.biomeStarted });
     if (result.musicCrossfade) {

@@ -46,7 +46,9 @@ export interface TrickPart {
  *   crash animation that plays ("classic", "faceplant", "treeHang", "carBonk", ...), so voice
  *   lines and sounds can match it.
  * - `revive`: the ambulance brought the rider back.
- * - `biomeChanged`: the transition into a new biome started.
+ * - `biomeChanged`: the transition into a new biome started (this is the moment the voice
+ *   announces it; the obstacle pool only switches at 50% of the transition, so the scenery
+ *   and the obstacles lag this event).
  * - `bigAir`: fires once per jump, when the rider climbs high enough for a clearly visible
  *   camera zoom-out (well above where the zoom begins, see `BIG_AIR_ZOOM`).
  */

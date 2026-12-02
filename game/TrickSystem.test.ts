@@ -105,7 +105,7 @@ describe("processTrickLanding", () => {
     ctx.player.backflipAngle = FULL;
     ctx.player.activeTrick = TrickType.SUPERMAN; // not judged: hadPose is false
     expect(land(true, false, FULL)).toBe(false);
-    expect(ctx.onAwardBonus).toHaveBeenCalledWith("Backflip", BACKFLIP_BONUS, false, [{ id: "backflip", count: 1 }]);
+    expect(ctx.onAwardBonus).toHaveBeenCalledWith("Backflip", BACKFLIP_BONUS, [{ id: "backflip", count: 1 }], false);
     expect(ctx.onCrash).not.toHaveBeenCalled();
     expect(ctx.player).toMatchObject({ isBackflipping: false, backflipAngle: 0, activeTrick: TrickType.SUPERMAN });
   });
@@ -135,8 +135,8 @@ describe("processTrickLanding", () => {
     ctx.player.isBackflipping = true;
     expect(land(true, true, FULL)).toBe(false);
     expect(ctx.onAwardBonus).toHaveBeenCalledWith(
-      "Superman Backflip", (SUPERMAN_BONUS + BACKFLIP_BONUS + DOUBLE_CHAIN_BONUS) * COMBO_MULTIPLIER, false,
-      [{ id: "superman", count: 1 }, { id: "backflip", count: 1 }],
+      "Superman Backflip", (SUPERMAN_BONUS + BACKFLIP_BONUS + DOUBLE_CHAIN_BONUS) * COMBO_MULTIPLIER,
+      [{ id: "superman", count: 1 }, { id: "backflip", count: 1 }], false,
     );
     expect(ctx.player).toMatchObject({ isBackflipping: false, activeTrick: TrickType.NONE, trickCompletions: 0 });
   });
@@ -144,7 +144,7 @@ describe("processTrickLanding", () => {
   it("flags a sketchy landing to the award", () => {
     const { ctx, land } = landingCtx();
     expect(land(true, false, FULL - FLIP_TOLERANCE - SKETCHY_TOLERANCE / 2)).toBe(false);
-    expect(ctx.onAwardBonus).toHaveBeenCalledWith("Sketchy Backflip", Math.round(BACKFLIP_BONUS * SKETCHY_PENALTY), true, [{ id: "backflip", count: 1 }]);
+    expect(ctx.onAwardBonus).toHaveBeenCalledWith("Sketchy Backflip", Math.round(BACKFLIP_BONUS * SKETCHY_PENALTY), [{ id: "backflip", count: 1 }], true);
   });
 });
 

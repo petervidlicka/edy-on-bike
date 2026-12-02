@@ -22,6 +22,8 @@ import { TrickScoring } from "./TrickScoring";
 import { AmbulanceSequence } from "./AmbulanceSequence";
 import { createPlayer, updatePlayer, jumpPlayer, startBackflip, startFrontflip, startSuperman, startNoHander } from "./Player";
 import { BiomeScenery } from "./BiomeScenery";
+import { applyGameEvent, createRunStats } from "./RunStats";
+import type { RunStats } from "./RunStats";
 import {
   drawPlayer, drawObstacle, drawFloatingText, drawAmbulance, drawReviveFlash, resolveDisplayFont,
 } from "./rendering";
@@ -105,6 +107,8 @@ export class Engine {
   private envManager = new EnvironmentManager();
   private player = createPlayer(0, 0);
   /** Parallax layers and weather, including the hand-off between biomes. */
+  /** Facts about the current run, folded from every emitted event. */
+  private runStats: RunStats = createRunStats(this.envManager.getCurrentEnvironment().id);
   private scenery = new BiomeScenery(this.envManager.getCurrentEnvironment(), 0, 0, 0);
   private obstacles: ObstacleInstance[] = [];
   private speed: number = INITIAL_SPEED;
@@ -184,7 +188,7 @@ export class Engine {
     this.trickCtx = {
       player: this.player,
       onCrash: (underRotated) => this.startCrash({ kind: "badLanding", underRotated, surfaceY: this.landingSurfaceY }),
-      onAwardBonus: (label, bonus, sketchy) => this.scoring.award(label, bonus, sketchy),
+      onAwardBonus: (label, bonus, sketchy, tricks) => this.scoring.award(label, bonus, tricks, sketchy),
     };
     // Getters, not values: the player and canvas size are replaced on restart/resize
     this.scoring = new TrickScoring({
@@ -302,6 +306,11 @@ export class Engine {
    */
   unlockAudio(): void {
     this.sound.unlockAudio();
+  }
+
+  /** Facts about the current run so far (read-only; replaced, never mutated, as events arrive). */
+  getRunStats(): Readonly<RunStats> {
+    return this.runStats;
   }
 
   start(): void {
@@ -693,6 +702,7 @@ export class Engine {
    * who listens.
    */
   private emit(event: GameEvent): void {
+    this.runStats = applyGameEvent(this.runStats, event, this.envManager.getCurrentEnvironment().id);
     const cue = voiceCueFor(event);
     if (cue) this.sound.voice.say(cue.event, { variant: cue.variant });
     if (event.type === "trickLanded") {

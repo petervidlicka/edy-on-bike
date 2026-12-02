@@ -1,35 +1,60 @@
 /**
  * Sharing with a fallback chain: the native share sheet in the Capacitor app, the Web
- * Share API in browsers that have it, and a clipboard copy of the link otherwise. The
+ * Share API in browsers that have it, and a clipboard copy of the link otherwise. A
+ * payload may also carry an image (the run card): browsers share it as a file or save it
+ * as a download; the app shares the text and link only until a file plugin is added. The
  * decision logic takes its environment as an argument so it can be tested without a
  * DOM; `share()` wires in the real one. The plugin is imported lazily like haptics.
  */
 import { isNative } from "./platform";
+
+/** An image to share alongside the text (the run card). */
+export interface ShareImage {
+  blob: Blob;
+  /** Used for the shared file and for the download fallback, e.g. "edy-on-bike-run.png". */
+  fileName: string;
+}
 
 /** What to share. At least one field should be set. */
 export interface SharePayload {
   title?: string;
   text?: string;
   url?: string;
+  /**
+   * Optional picture. Browsers share it as a file, or download it when they can't; the
+   * native app shares the text and URL only (the file plugin isn't installed yet).
+   */
+  image?: ShareImage;
 }
+
+/** A payload that never carries an image, so its share can't end in "downloaded". */
+export type TextSharePayload = Omit<SharePayload, "image">;
 
 /**
  * What happened, so the UI can say so: "shared" (a share sheet completed), "copied"
  * (fell back to the clipboard), "cancelled" (the user dismissed the sheet; not an error),
- * "failed" (nothing worked). A share attempted while another sheet is open is also
+ * "failed" (nothing worked), "downloaded" (an image couldn't go through a share sheet, so
+ * the browser saved it instead). A share attempted while another sheet is open is also
  * "cancelled": it is a no-op, not a reason to fall back to the clipboard.
  */
-export type ShareResult = "shared" | "copied" | "cancelled" | "failed";
+export type ShareResult = "shared" | "copied" | "cancelled" | "failed" | "downloaded";
+
+/** The results a text-only share can end in ("downloaded" only happens to images). */
+export type TextShareResult = Exclude<ShareResult, "downloaded">;
 
 /** The environment `shareWith` depends on; injected so tests can fake each branch. */
 export interface ShareEnv {
   isNative: () => boolean;
   /** Opens the native sheet via the Capacitor plugin. */
-  nativeShare: (payload: SharePayload) => Promise<void>;
-  /** Web Share API, or undefined where the browser lacks it. */
+  nativeShare: (payload: TextSharePayload) => Promise<void>;
+  /** Web Share API, or undefined where the browser lacks it. Receives the image, if any. */
   webShare?: (payload: SharePayload) => Promise<void>;
   /** Clipboard write, or undefined where unavailable (insecure contexts). */
   copyText?: (text: string) => Promise<void>;
+  /** Whether the browser's share sheet accepts this image as a file (`navigator.canShare({ files })`). */
+  canShareImage?: (image: ShareImage) => boolean;
+  /** Saves the image through the browser's download; throws if it can't. */
+  downloadImage?: (image: ShareImage) => void;
 }
 
 /** Exact messages @capacitor/share 8.0.3 rejects with on iOS and Android (real failures say "Error sharing item"). */
@@ -49,61 +74,143 @@ function isSilentDismissal(error: unknown, native: boolean): boolean {
 }
 
 /** What to put on the clipboard when sharing isn't available: the link, else the text. */
-function clipboardText(payload: SharePayload): string | null {
+function clipboardText(payload: TextSharePayload): string | null {
   return payload.url ?? payload.text ?? null;
+}
+
+/** The payload without its image, for channels that can only carry text. */
+function withoutImage({ title, text, url }: SharePayload): TextSharePayload {
+  return { title, text, url };
+}
+
+/** Runs one share sheet; "shared", "cancelled", or null when it failed for real. */
+async function trySheet<P>(
+  sheet: (payload: P) => Promise<void>,
+  payload: P,
+  native: boolean,
+): Promise<"shared" | "cancelled" | null> {
+  try {
+    await sheet(payload);
+    return "shared";
+  } catch (error) {
+    if (isSilentDismissal(error, native)) return "cancelled";
+    console.warn("[share] Share sheet failed", error);
+    return null;
+  }
+}
+
+/** Copies the payload's link or text; null when there is nothing to copy or copying failed. */
+async function tryClipboard(payload: TextSharePayload, env: ShareEnv): Promise<"copied" | null> {
+  const text = clipboardText(payload);
+  if (text === null || !env.copyText) return null;
+  try {
+    await env.copyText(text);
+    return "copied";
+  } catch (error) {
+    console.warn("[share] Copying to the clipboard failed", error);
+    return null;
+  }
+}
+
+/**
+ * Image shares: a file through the browser's share sheet when it accepts files, else a
+ * download. The native app has no file plugin, so it shares the text and link without the
+ * picture. Anything that fails falls through to the text clipboard, like text shares.
+ */
+async function shareImage(payload: SharePayload, image: ShareImage, env: ShareEnv): Promise<ShareResult> {
+  const textOnly = withoutImage(payload);
+  if (env.isNative()) {
+    const result = await trySheet(env.nativeShare, textOnly, true);
+    if (result) return result;
+  } else {
+    if (env.webShare && env.canShareImage?.(image)) {
+      const result = await trySheet(env.webShare, payload, false);
+      if (result) return result;
+    }
+    if (env.downloadImage) {
+      try {
+        env.downloadImage(image);
+        return "downloaded";
+      } catch (error) {
+        console.warn("[share] Downloading the image failed", error);
+      }
+    }
+  }
+  return (await tryClipboard(textOnly, env)) ?? "failed";
 }
 
 /**
  * Runs the fallback chain against an environment.
- * @param payload - Title, text and/or URL to share.
+ * @param payload - Title, text and/or URL to share, optionally with an image.
  * @param env - Injected capabilities.
  * @returns How it ended; never throws.
  */
+export async function shareWith(payload: TextSharePayload, env: ShareEnv): Promise<TextShareResult>;
+export async function shareWith(payload: SharePayload, env: ShareEnv): Promise<ShareResult>;
 export async function shareWith(payload: SharePayload, env: ShareEnv): Promise<ShareResult> {
+  if (payload.image) return shareImage(payload, payload.image, env);
   const native = env.isNative();
-  const sheet = native ? env.nativeShare : env.webShare;
-  if (sheet) {
-    try {
-      await sheet(payload);
-      return "shared";
-    } catch (error) {
-      if (isSilentDismissal(error, native)) return "cancelled";
-      console.warn("[share] Share sheet failed, trying the clipboard", error);
-    }
+  if (native) {
+    const result = await trySheet(env.nativeShare, payload, true);
+    if (result) return result;
+  } else if (env.webShare) {
+    const result = await trySheet(env.webShare, payload, false);
+    if (result) return result;
   }
-  const text = clipboardText(payload);
-  if (text !== null && env.copyText) {
-    try {
-      await env.copyText(text);
-      return "copied";
-    } catch (error) {
-      console.warn("[share] Copying to the clipboard failed", error);
-    }
-  }
-  return "failed";
+  return (await tryClipboard(payload, env)) ?? "failed";
 }
 
-async function nativeShare(payload: SharePayload): Promise<void> {
+async function nativeShare(payload: TextSharePayload): Promise<void> {
   // Imported lazily so the plugin stays out of the web bundle's critical path
   const { Share } = await import("@capacitor/share");
   await Share.share({ ...payload, dialogTitle: payload.title });
 }
 
+/** Turns a payload into `navigator.share` data, attaching the image as a file when there is one. */
+function toShareData({ title, text, url, image }: SharePayload): ShareData {
+  const data: ShareData = { title, text, url };
+  if (image) data.files = [new File([image.blob], image.fileName, { type: image.blob.type })];
+  return data;
+}
+
+/** How long the object URL lives after the click, so the browser has started the download. */
+const OBJECT_URL_REVOKE_MS = 10_000;
+
+/** Saves an image via a temporary link; the object URL is revoked afterwards. */
+function downloadImage(image: ShareImage): void {
+  const href = URL.createObjectURL(image.blob);
+  const anchor = document.createElement("a");
+  anchor.href = href;
+  anchor.download = image.fileName;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(href), OBJECT_URL_REVOKE_MS);
+}
+
 /**
  * Shares through the best channel this device has. Call from a click handler (browsers
  * require a user gesture for the share sheet and the clipboard).
- * @param payload - Title, text and/or URL to share.
- * @returns How it ended; never throws.
+ * @param payload - Title, text and/or URL to share, optionally with an image.
+ * @returns How it ended; never throws. Only image shares can end in "downloaded".
  * @example
  * const result = await share({ title: "Edy on Bike", url: buildInviteUrl("K7XM") });
  */
+export function share(payload: TextSharePayload): Promise<TextShareResult>;
+export function share(payload: SharePayload): Promise<ShareResult>;
 export function share(payload: SharePayload): Promise<ShareResult> {
-  const canWebShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
-  const canCopy = typeof navigator !== "undefined" && !!navigator.clipboard;
+  const hasNavigator = typeof navigator !== "undefined";
+  const canWebShare = hasNavigator && typeof navigator.share === "function";
+  const canCopy = hasNavigator && !!navigator.clipboard;
   return shareWith(payload, {
     isNative,
     nativeShare,
-    webShare: canWebShare ? (p) => navigator.share(p) : undefined,
+    webShare: canWebShare ? (p) => navigator.share(toShareData(p)) : undefined,
     copyText: canCopy ? (t) => navigator.clipboard.writeText(t) : undefined,
+    canShareImage:
+      hasNavigator && typeof navigator.canShare === "function"
+        ? (image) => navigator.canShare(toShareData({ image }))
+        : undefined,
+    downloadImage: typeof document !== "undefined" ? downloadImage : undefined,
   });
 }

@@ -3,6 +3,8 @@
  * combo meter): box mapping, polygons, rounded boxes, contact shadows, round-capped
  * strokes, soft glows and deterministic noise.
  */
+import { getRenderScale, onRenderScaleChange } from "./resolution";
+
 /** A canvas point as [x, y]. */
 export type Pt = [number, number];
 
@@ -232,8 +234,16 @@ export function hash01(a: number, b = 0, c = 0): number {
 const spriteCache = new Map<string, HTMLCanvasElement>();
 const MAX_CACHED_SPRITES = 160;
 
-/** Supersampling for cached sprites, so small text and 1px detail stay crisp when blitted. */
-const SPRITE_SCALE = 2;
+/** Floor for sprite supersampling, so small text and 1px detail stay crisp even on 1x screens. */
+const MIN_SPRITE_SCALE = 2;
+
+/**
+ * Sprite density follows the screen: at least 2x, more on HiDPI. The camera never zooms
+ * in past 1x, so the device scale is the most a sprite is ever magnified.
+ */
+function spriteScale(): number {
+  return Math.max(MIN_SPRITE_SCALE, getRenderScale());
+}
 
 /** Draws a sprite's art into its own context; (0, 0) is the art's top-left, `w`×`h` its box. */
 export type SpriteDraw = (ctx: CanvasRenderingContext2D, w: number, h: number) => void;
@@ -268,11 +278,12 @@ export function cachedSprite(key: string, w: number, h: number, draw: SpriteDraw
   if (cached) return cached;
   if (typeof document === "undefined") return null;
   const canvas = document.createElement("canvas");
-  canvas.width = Math.ceil((cw + pad * 2) * SPRITE_SCALE);
-  canvas.height = Math.ceil((ch + pad * 2) * SPRITE_SCALE);
+  const scale = spriteScale();
+  canvas.width = Math.ceil((cw + pad * 2) * scale);
+  canvas.height = Math.ceil((ch + pad * 2) * scale);
   const octx = canvas.getContext("2d");
   if (!octx) return null;
-  octx.scale(SPRITE_SCALE, SPRITE_SCALE);
+  octx.scale(scale, scale);
   octx.translate(pad, pad);
   draw(octx, cw, ch);
   putBounded(spriteCache, fullKey, canvas, MAX_CACHED_SPRITES);
@@ -322,6 +333,12 @@ interface LabelSprite {
 }
 
 const labelCache = new Map<string, LabelSprite>();
+
+// Sprites hold pixels at the old density after a render-scale change (DPR or zoom), so drop them
+onRenderScaleChange(() => {
+  spriteCache.clear();
+  labelCache.clear();
+});
 const MAX_CACHED_LABELS = 256;
 /** Horizontal breathing room on each side of a label, so glyph overhangs aren't clipped. */
 const LABEL_PAD = 2;

@@ -6,7 +6,12 @@ requires the credit to appear in the app; CC0 and Pixabay do not, but record the
 
 | File | Line | Source | Author | License |
 |---|---|---|---|---|
-| _(example)_ `crash-1.mp3` | "Ouch!" | Recorded at home | Edy | Own recording, no attribution needed |
-| _(example)_ `big-trick-1.mp3` | "Whoa!" | https://freesound.org/people/DesignDean/sounds/397317/ | DesignDean | CC0 |
-
-Remove the example rows when the first real clip is added.
+| `crash-1.mp3` | "Oof!" | ElevenLabs, generated for this game (sfx, voice cool_older_kid) | ElevenLabs (generated) | ElevenLabs Terms of Service, generated on a paid plan, commercial use allowed (https://elevenlabs.io/terms-of-use) |
+| `crash-2.mp3` | "Ouch!" | ElevenLabs, generated for this game (sfx, voice cool_older_kid) | ElevenLabs (generated) | ElevenLabs Terms of Service, generated on a paid plan, commercial use allowed (https://elevenlabs.io/terms-of-use) |
+| `crash-3.mp3` | "Ow ow ow!" | ElevenLabs, generated for this game (sfx, voice cool_older_kid) | ElevenLabs (generated) | ElevenLabs Terms of Service, generated on a paid plan, commercial use allowed (https://elevenlabs.io/terms-of-use) |
+| `crash-4.mp3` | "Oops!" | ElevenLabs, generated for this game (sfx, voice cool_older_kid) | ElevenLabs (generated) | ElevenLabs Terms of Service, generated on a paid plan, commercial use allowed (https://elevenlabs.io/terms-of-use) |
+| `big-trick-1.mp3` | "Yeehaa!" | ElevenLabs, generated for this game (sfx, voice cool_older_kid) | ElevenLabs (generated) | ElevenLabs Terms of Service, generated on a paid plan, commercial use allowed (https://elevenlabs.io/terms-of-use) |
+| `big-trick-2.mp3` | "Woohoo!" | ElevenLabs, generated for this game (sfx, voice cool_older_kid) | ElevenLabs (generated) | ElevenLabs Terms of Service, generated on a paid plan, commercial use allowed (https://elevenlabs.io/terms-of-use) |
+| `big-trick-3.mp3` | "Whoa, sick!" | ElevenLabs, generated for this game (sfx, voice cool_older_kid) | ElevenLabs (generated) | ElevenLabs Terms of Service, generated on a paid plan, commercial use allowed (https://elevenlabs.io/terms-of-use) |
+| `big-trick-4.mp3` | "Did you see that?!" | ElevenLabs, generated for this game (sfx, voice cool_older_kid) | ElevenLabs (generated) | ElevenLabs Terms of Service, generated on a paid plan, commercial use allowed (https://elevenlabs.io/terms-of-use) |
+| `big-trick-5.mp3` | "Go Edy, go Edy!" | ElevenLabs, generated for this game (sfx, voice cool_older_kid) | ElevenLabs (generated) | ElevenLabs Terms of Service, generated on a paid plan, commercial use allowed (https://elevenlabs.io/terms-of-use) |

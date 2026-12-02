@@ -204,7 +204,7 @@ Written 2026-12-02 so that Phase 2 can be picked up in a fresh session without t
 
 - **`dev` contains** every Phase 1 code PR (1.1–1.4, 1.7, 1.8), the dependency upgrade and 2.1. Start every new branch from a freshly fetched `origin/dev`: agent worktrees can start on an older commit.
 - **Open PRs:** #103 (voice clips), #104 (big-air line) and #106 (music). They are independent and can merge in any order; the big-air line is only audible with both #103 and #104.
-- **Audio still to do:** the remaining 14 voice sets (1.6), and the final credit format for the two kept tracks (see `docs/music-credits.md`; needed for PR 4.2). These are asset-only and do not block Phase 2 code.
+- **Audio still to do:** the remaining 14 voice sets (1.6), (the music credit text for PR 4.2 is ready in `docs/music-credits.md`). These are asset-only and do not block Phase 2 code.
 - **Not done:** the Phase 1 device build. Nothing merged so far has been run on a real iPhone or Android phone, and nothing has been judged by ear in the game. If the device build turns up engine problems, fix those before 2.3 and 2.5, which build on the same files.
 
 ### Phase 2, in order

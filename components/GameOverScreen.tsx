@@ -11,6 +11,9 @@ import { GameOverHeader } from "./GameOverHeader";
 import { GameOverSummary } from "./GameOverSummary";
 import { GameOverLeaderboard } from "./GameOverLeaderboard";
 import { GameOverLinkButton } from "./GameOverLinkButton";
+import { GameOverShareButton } from "./GameOverShareButton";
+import type { RunStats } from "@/game/RunStats";
+import type { SkinDefinition } from "@/game/types";
 import { LEADERBOARD_SIZE, scoreQualifies } from "@/lib/leaderboardConfig";
 import { useGameOverLeaderboard } from "@/hooks/useGameOverLeaderboard";
 import { useInputLockout, GAME_OVER_LOCKOUT_MS } from "@/hooks/useInputLockout";
@@ -21,6 +24,10 @@ interface GameOverScreenProps {
   score: number;
   bestScore: number;
   skinName: string;
+  /** The bike ridden, drawn on the shareable run card. */
+  skin: SkinDefinition;
+  /** The finished run's facts for the run card; null until the engine reports them. */
+  runStats: RunStats | null;
   /** Saved best before this run (for the unlock progress animation). */
   previousBest: number;
   cheatUnlocked: boolean;
@@ -46,7 +53,7 @@ const LEADERBOARD_FETCH_GRACE_MS = 1500;
  * <GameOverScreen score={420} bestScore={900} skinName="Racer" runTicket={ticket} onRestart={restart} onHome={home} />
  */
 export function GameOverScreen({
-  score, bestScore, skinName, previousBest, cheatUnlocked, runTicket, onRestart, onHome,
+  score, bestScore, skinName, skin, runStats, previousBest, cheatUnlocked, runTicket, onRestart, onHome,
 }: GameOverScreenProps) {
   const board = useGameOverLeaderboard();
   const lockoutActive = useInputLockout(GAME_OVER_LOCKOUT_MS);
@@ -139,7 +146,10 @@ export function GameOverScreen({
           <GameOverLeaderboard board={board} saved={saved} locked={locked} onRestart={onRestart} />
         )}
 
-        <GameOverLinkButton onClick={onHome}>Home / change bike</GameOverLinkButton>
+        <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap", justifyContent: "center" }}>
+          {view !== "form" && <GameOverShareButton score={score} bestScore={bestScore} skin={skin} runStats={runStats} />}
+          <GameOverLinkButton onClick={onHome}>Home / change bike</GameOverLinkButton>
+        </div>
       </GlassPanel>
     </div>
   );

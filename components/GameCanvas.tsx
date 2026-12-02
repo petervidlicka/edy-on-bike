@@ -3,6 +3,7 @@
 import { useRef, useEffect, useCallback, useState } from "react";
 import { GameState, ObstacleType } from "@/game/types";
 import type { GameEvent } from "@/game/events";
+import type { RunStats } from "@/game/RunStats";
 import { getSkinById } from "@/game/skins";
 import { loadSkinState } from "@/game/storage";
 import { StartScreen } from "./StartScreen";
@@ -48,6 +49,8 @@ export function GameCanvas() {
   // True while the player (or a hidden tab promoted to one) holds a "user" pause
   const [userPaused, setUserPaused] = useState(false);
   const [previousBest, setPreviousBest] = useState(0);
+  // The finished run's stats, for the game-over run card
+  const [runStats, setRunStats] = useState<RunStats | null>(null);
   // ?obstacles=debug flag — off during prerender/hydration, then read from the URL
   const [debugObstacles, toggleDebugObstacles] = useDebugObstaclesFlag();
 
@@ -77,6 +80,7 @@ export function GameCanvas() {
       createEngineOptions: () => ({ prefetchMusic: true }),
       onGameOver: (finalScore, engine) => {
         setGameState(GameState.GAME_OVER);
+        setRunStats(engine.getRunStats());
         // Remember the best from before this run so the unlock bar can animate from it
         const savedBest = loadSkinState().bestScore;
         setPreviousBest(savedBest);
@@ -206,6 +210,8 @@ export function GameCanvas() {
           score={finalScore}
           bestScore={bestScore}
           skinName={getSkinById(selectedSkinId).name}
+          skin={getSkinById(selectedSkinId)}
+          runStats={runStats}
           previousBest={previousBest}
           cheatUnlocked={cheatUnlocked}
           runTicket={runTicket}

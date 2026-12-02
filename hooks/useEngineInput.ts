@@ -72,6 +72,7 @@ export function useEngineInput(
 
     const handleKeyDown = (e: KeyboardEvent) => {
       const engine = engineRef.current;
+      engine?.unlockAudio();
       // Esc/P only pause here; resuming is the pause menu's job (it shows the countdown).
       if (allowPause && (e.code === "Escape" || e.code === "KeyP") && !e.repeat) {
         if (!isTyping(e.target)) engine?.pause("user");
@@ -93,12 +94,14 @@ export function useEngineInput(
     // Gamepad presses never repeat, so a held button can't skip the crash or queue tricks
     const handleGamepad = (e: GamepadPressEvent) => {
       const { button } = e.detail;
+      engineRef.current?.unlockAudio();
       if (button === "A") jumpIfAllowed();
       else if (button === "Start" && allowPause) engineRef.current?.pause("user");
       else if (button === "Up" || button === "Down" || button === "Left" || button === "Right") trick(button);
     };
 
     const handleTouch = (e: TouchEvent) => {
+      engineRef.current?.unlockAudio();
       if (isTyping(e.target) || isButton(e.target)) return;
       e.preventDefault();
       jumpIfAllowed();

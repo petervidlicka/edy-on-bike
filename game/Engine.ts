@@ -228,6 +228,14 @@ export class Engine {
     if (this.isPaused()) this.render();
   }
 
+  /**
+   * Resumes a suspended or interrupted audio context. Call it synchronously from user
+   * gestures (touch, key, pause-menu Resume); a no-op when audio is already running.
+   */
+  unlockAudio(): void {
+    this.sound.unlockAudio();
+  }
+
   start(): void {
     if (this.state !== GameState.IDLE) return;
     this.state = GameState.RUNNING;

@@ -15,6 +15,7 @@ import { VoiceManager } from "./VoiceManager";
 import { HtmlAudioMusicPlayer } from "./HtmlAudioMusicPlayer";
 import { MusicPlayer } from "./MusicPlayer";
 import type { MusicController } from "./MusicTypes";
+import { claimGameAudioSession } from "./audioSession";
 import { createWebAudioMusicEnv } from "./WebAudioMusicEnv";
 
 /** One synthesised note: an oscillator through a gain envelope that fades out over `length`. */
@@ -70,6 +71,8 @@ const BOINGS = [
 export class SoundManager {
   // AudioContext is created lazily on first play to satisfy browser autoplay policy
   private ctx: AudioContext | null = null;
+  /** Set by destroy(): no AudioContext may be created after the game screen is gone. */
+  private destroyed = false;
   private sfxMuted = false;
   // Siren nodes for ambulance: two detuned tones whose pitch is stepped by one
   // ConstantSourceNode, rescheduled ahead of time by sirenScheduler.
@@ -109,13 +112,36 @@ export class SoundManager {
   });
 
   private getCtx(): AudioContext {
+    if (this.destroyed) {
+      throw new Error("SoundManager was destroyed: refusing to create an AudioContext after teardown");
+    }
     if (!this.ctx) {
       this.ctx = new AudioContext();
     }
-    if (this.ctx.state === "suspended") {
-      this.ctx.resume();
-    }
+    this.resumeIfNeeded(this.ctx);
     return this.ctx;
+  }
+
+  /**
+   * Resumes a context that is not running: "suspended" (autoplay policy) or iOS's
+   * "interrupted" (phone call, Siri, app switch). A rejection is only worth a warning when
+   * the context is not simply closed by teardown.
+   */
+  private resumeIfNeeded(ctx: AudioContext): void {
+    if (ctx.state === "running" || ctx.state === "closed") return;
+    ctx.resume().catch((error: unknown) => {
+      if (ctx.state !== "closed") console.warn("[audio] Could not resume the AudioContext", error);
+    });
+  }
+
+  /**
+   * Resumes a suspended or interrupted AudioContext. Call it synchronously from a real user
+   * gesture (tap, key press, pause-menu Resume): iOS only honours resume() there. Cheap, and
+   * does nothing while the context is running or has not been created yet, so it never
+   * creates the context earlier than the first sound would.
+   */
+  unlockAudio(): void {
+    if (this.ctx) this.resumeIfNeeded(this.ctx);
   }
 
   setMusicMuted(muted: boolean): void {
@@ -331,6 +357,7 @@ export class SoundManager {
   }
 
   startMusic(): void {
+    claimGameAudioSession();
     this.music.start();
   }
 
@@ -558,13 +585,16 @@ export class SoundManager {
   }
 
   destroy(): void {
+    this.destroyed = true;
     this.voice.destroy();
     this.stopSiren();
     this.stopGrind();
     this.stopCrashSounds();
     this.music.destroy();
     this.noiseBuffers.clear();
-    this.ctx?.close();
+    this.ctx?.close().catch((error: unknown) => {
+      console.warn("[audio] Could not close the AudioContext", error);
+    });
     this.ctx = null;
   }
 

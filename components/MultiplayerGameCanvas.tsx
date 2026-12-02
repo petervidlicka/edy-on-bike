@@ -5,7 +5,7 @@
  * renders remote players as ghosts, and shows live standings, the countdown and
  * a waiting state once the local rider has crashed.
  */
-import { useRef, useEffect, useState } from "react";
+import { useRef, useEffect, useCallback, useState } from "react";
 import { getSkinById } from "@/game/skins";
 import { MultiplayerAdapter } from "@/game/multiplayer/MultiplayerAdapter";
 import { SeededRNG } from "@/game/multiplayer/SeededRNG";
@@ -13,6 +13,7 @@ import { PlayerInfo } from "@/game/multiplayer/protocol";
 import { useHapticFeedback } from "@/hooks/useHapticFeedback";
 import { AudioControls } from "./AudioControls";
 import { CountdownOverlay } from "./CountdownOverlay";
+import { JumpButton } from "./JumpButton";
 import { LiveHudChip } from "./LiveHudChip";
 import { TrickDpad } from "./TrickDpad";
 import { TrickFeedbackPopup } from "./TrickFeedbackPopup";
@@ -97,6 +98,8 @@ export function MultiplayerGameCanvas({
     const timer = setTimeout(() => setGoVisible(false), GO_DISPLAY_MS);
     return () => clearTimeout(timer);
   }, [engineRef, raceStarted]);
+
+  const handleJump = useCallback(() => engineRef.current?.jump(), [engineRef]);
 
   useEngineInput(engineRef, canvasRef, { allowIdleStart: false });
 
@@ -224,6 +227,8 @@ export function MultiplayerGameCanvas({
               })}
             </ol>
           </div>
+
+          <JumpButton onJump={handleJump} />
 
           <TrickDpad
             onBackflip={() => engineRef.current?.backflip()}

@@ -109,19 +109,22 @@ export function useEngineInput(
       jumpIfAllowed();
     };
 
-    // touchend (not touchstart) is what grants user activation, so unlock there too
-    const handleTouchEnd = () => engineRef.current?.unlockAudio();
+    // touchend (not touchstart) is what grants user activation on iOS; attach on window so taps
+    // on sibling HUD buttons (JumpButton, TrickDpad, AudioControls) also unlock an interrupted context
+    const handleUnlock = () => engineRef.current?.unlockAudio();
 
     window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("touchend", handleUnlock, { passive: true });
+    window.addEventListener("click", handleUnlock);
     const removeGamepad = addGamepadPressListener(handleGamepad);
     const canvas = canvasRef.current;
     canvas?.addEventListener("touchstart", handleTouch, { passive: false });
-    canvas?.addEventListener("touchend", handleTouchEnd);
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("touchend", handleUnlock);
+      window.removeEventListener("click", handleUnlock);
       removeGamepad();
       canvas?.removeEventListener("touchstart", handleTouch);
-      canvas?.removeEventListener("touchend", handleTouchEnd);
     };
   }, [engineRef, canvasRef, allowIdleStart, allowPause]);
 }

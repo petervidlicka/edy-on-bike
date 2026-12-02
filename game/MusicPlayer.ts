@@ -54,6 +54,7 @@ interface Ramp {
 /** The level a ramp has reached at audio time `time`. */
 function rampLevel(ramp: Ramp, time: number): number {
   if (time >= ramp.end) return ramp.to;
+  if (time <= ramp.start) return ramp.from;
   return ramp.from + ((ramp.to - ramp.from) * (time - ramp.start)) / (ramp.end - ramp.start);
 }
 
@@ -463,12 +464,12 @@ export class MusicPlayer implements MusicController {
     }
   }
 
-  /** Resumes a suspended or iOS-"interrupted" context and waits for it. False if it is closed. */
+  /** Resumes a suspended or iOS-"interrupted" context and waits for it. False if it is closed or still not running. */
   private async ensureRunning(ctx: MusicContext): Promise<boolean> {
     if (ctx.state === "running") return true;
     if (ctx.state === "closed" || this.destroyed) return false;
     await ctx.resume();
-    return true;
+    return !this.destroyed && ctx.state === "running";
   }
 
   /** Prepares `track`, then runs `begin` unless something newer happened meanwhile. Never rejects. */
@@ -548,7 +549,8 @@ export class MusicPlayer implements MusicController {
   /** Where in its loop a voice is right now, in seconds. */
   private positionOf(voice: Voice): number {
     if (!this.ctx || voice.duration <= 0) return 0;
-    return (voice.offset + (this.ctx.currentTime - voice.startedAt)) % voice.duration;
+    const elapsed = Math.max(0, this.ctx.currentTime - voice.startedAt);
+    return (voice.offset + elapsed) % voice.duration;
   }
 
   // ── Fades ──

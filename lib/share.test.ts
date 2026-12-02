@@ -92,3 +92,92 @@ describe("shareWith", () => {
     expect(await shareWith({}, env({ webShare: undefined }))).toBe("failed");
   });
 });
+
+describe("shareWith an image", () => {
+  const image = { blob: new Blob(["png"], { type: "image/png" }), fileName: "run.png" };
+  const withImage = { title: "Edy on Bike", text: "I scored 420", url: "https://edyonbike.com", image };
+
+  it("shares the file when the browser accepts files", async () => {
+    const e = env({ canShareImage: vi.fn().mockReturnValue(true), downloadImage: vi.fn() });
+    expect(await shareWith(withImage, e)).toBe("shared");
+    expect(e.webShare).toHaveBeenCalledWith(withImage);
+    expect(e.downloadImage).not.toHaveBeenCalled();
+  });
+
+  it("downloads the image when the browser can't share files", async () => {
+    const e = env({ canShareImage: vi.fn().mockReturnValue(false), downloadImage: vi.fn() });
+    expect(await shareWith(withImage, e)).toBe("downloaded");
+    expect(e.downloadImage).toHaveBeenCalledWith(image);
+    expect(e.webShare).not.toHaveBeenCalled();
+  });
+
+  it("downloads when there is no Web Share API at all", async () => {
+    const e = env({ webShare: undefined, downloadImage: vi.fn() });
+    expect(await shareWith(withImage, e)).toBe("downloaded");
+  });
+
+  it("reports a dismissed file sheet as cancelled, without downloading", async () => {
+    const abort = Object.assign(new Error("dismissed"), { name: "AbortError" });
+    const e = env({
+      canShareImage: () => true,
+      webShare: vi.fn().mockRejectedValue(abort),
+      downloadImage: vi.fn(),
+    });
+    expect(await shareWith(withImage, e)).toBe("cancelled");
+    expect(e.downloadImage).not.toHaveBeenCalled();
+  });
+
+  it("reports a real file-share failure as failed, with no surprise download", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const e = env({
+      canShareImage: () => true,
+      webShare: vi.fn().mockRejectedValue(new Error("boom")),
+      downloadImage: vi.fn(),
+    });
+    expect(await shareWith(withImage, e)).toBe("failed");
+    expect(e.downloadImage).not.toHaveBeenCalled();
+    expect(e.copyText).not.toHaveBeenCalled();
+  });
+
+  it("asks for another tap when the browser says the user activation expired", async () => {
+    const expired = Object.assign(new Error("needs a gesture"), { name: "NotAllowedError" });
+    const e = env({ canShareImage: () => true, webShare: vi.fn().mockRejectedValue(expired), downloadImage: vi.fn() });
+    expect(await shareWith(withImage, e)).toBe("needsTap");
+    expect(e.downloadImage).not.toHaveBeenCalled();
+  });
+
+  it("asks canShare about the same payload it shares", async () => {
+    const canShareImage = vi.fn().mockReturnValue(true);
+    await shareWith(withImage, env({ canShareImage }));
+    expect(canShareImage).toHaveBeenCalledWith(withImage);
+  });
+
+  it("falls back to the link on the clipboard when the download throws", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const e = env({
+      webShare: undefined,
+      downloadImage: vi.fn(() => {
+        throw new Error("blocked");
+      }),
+    });
+    expect(await shareWith(withImage, e)).toBe("copied");
+    expect(e.copyText).toHaveBeenCalledWith(withImage.url);
+  });
+
+  it("fails when nothing can carry it", async () => {
+    expect(await shareWith(withImage, env({ webShare: undefined, copyText: undefined }))).toBe("failed");
+  });
+
+  it("shares text and link without the image in the native app", async () => {
+    const e = env({ isNative: () => true, downloadImage: vi.fn() });
+    expect(await shareWith(withImage, e)).toBe("shared");
+    expect(e.nativeShare).toHaveBeenCalledWith({ title: withImage.title, text: withImage.text, url: withImage.url });
+    expect(e.downloadImage).not.toHaveBeenCalled();
+  });
+
+  it("maps the native cancel message to cancelled", async () => {
+    const e = env({ isNative: () => true, nativeShare: vi.fn().mockRejectedValue(new Error("Share canceled")) });
+    expect(await shareWith(withImage, e)).toBe("cancelled");
+    expect(e.copyText).not.toHaveBeenCalled();
+  });
+});

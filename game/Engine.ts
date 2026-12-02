@@ -42,7 +42,8 @@ import type { MultiplayerAdapter } from "./multiplayer/MultiplayerAdapter";
 import type { GhostSnapshot } from "./multiplayer/protocol";
 import { drawGhostPlayer } from "./multiplayer/GhostPlayerRenderer";
 import { TrickBoost } from "./multiplayer/TrickBoost";
-import { Camera, MIN_CAMERA_ZOOM, getViewBounds } from "./Camera";
+import { Camera, MIN_CAMERA_ZOOM, getViewBounds, isZoomedOutHeight } from "./Camera";
+import { BigAirTrigger } from "./BigAirTrigger";
 import type { ViewBounds } from "./Camera";
 import { drawHeightMarker } from "./rendering/HeightMarker";
 import { computeBackingSize, quantizeRenderScale, setRenderScale } from "./rendering/resolution";
@@ -167,6 +168,8 @@ export class Engine {
   private multiplayer: MultiplayerAdapter | null = null;
   /** Zooms out for big air so the rider never leaves the screen. Render-only. */
   private camera = new Camera();
+  /** Once-per-jump gate for the `bigAir` event. */
+  private bigAir = new BigAirTrigger();
   /** Multiplayer only: landed tricks push the rider forward so the leader stands out from the ghosts. */
   private boost: TrickBoost | null = null;
 
@@ -307,6 +310,7 @@ export class Engine {
   start(): void {
     if (this.state !== GameState.IDLE) return;
     this.state = GameState.RUNNING;
+    this.bigAir.reset();
     this.nextObstacleGap = nextSpawnGap(this.speed, this.elapsedMs, this.random);
     this.sound.startMusic();
     // First user gesture: the one place the voice clips may be fetched and decoded
@@ -337,6 +341,7 @@ export class Engine {
     this.envManager.reset();
     this.boost?.reset();
     this.camera.reset();
+    this.bigAir.reset();
     this.player = createPlayer(this.groundY, this.canvasW);
     this.scenery.reset(this.envManager.getCurrentEnvironment(), this.canvasW, this.canvasH, this.groundY);
     this.callbacks.onScoreUpdate(0);
@@ -461,6 +466,10 @@ export class Engine {
       const hadPose = this.player.activeTrick !== TrickType.NONE;
       this.landingSurfaceY = Math.min(this.groundY, this.player.y + this.player.height);
       if (processTrickLanding(trickCtx, hadFlip, hadPose, prevBackflipAngle, prevFlipDirection, FULL_FLIP, FLIP_TOLERANCE, SKETCHY_TOLERANCE)) return;
+    }
+
+    if (this.bigAir.update(isZoomedOutHeight(this.player.y, this.groundY), this.player.isOnGround)) {
+      this.emit({ type: "bigAir" });
     }
 
     this.scoring.tick(dtMs, dt);
@@ -599,6 +608,7 @@ export class Engine {
   private startCrash(cause: CrashCause): void {
     // Crashes are local only (multiplayer ghosts just fade), so Math.random is safe here
     const variant = pickVariant(cause, Math.random);
+    this.bigAir.reset(); // re-armed for the revived rider, who is back on the ground
     this.emit({ type: "crash", variant });
     // A crash ends the chain without paying a cash-in; a revive starts a fresh one
     this.scoring.onCrash();

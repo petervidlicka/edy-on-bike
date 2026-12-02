@@ -47,6 +47,25 @@ export function getViewBounds(zoom: number, canvasW: number, canvasH: number, gr
 }
 
 /**
+ * The rider rise (px above the road) beyond which the camera zooms out. Uses the reference
+ * view's sky height, not this world's: equal rider height gives equal zoom on every device.
+ */
+function allowedRise(): number {
+  return REFERENCE_GROUND_Y * (1 - TOP_MARGIN_RATIO);
+}
+
+/**
+ * Whether the rider is high enough that the camera zooms out. Shares its threshold with
+ * `Camera.update`, so "big air" cues and the zoom itself can never disagree.
+ * @param focusTopY - World y of the rider's top edge.
+ * @param groundY - World y of the road surface.
+ * @returns True only when the rise is strictly above the zoom-out threshold.
+ */
+export function isZoomedOutHeight(focusTopY: number, groundY: number): boolean {
+  return groundY - focusTopY > allowedRise();
+}
+
+/**
  * Smoothed zoom for one engine.
  * @example
  * camera.update(rawDt, player.y, groundY);
@@ -64,8 +83,7 @@ export class Camera {
     let target = 1;
     if (focusTopY !== null) {
       const rise = groundY - focusTopY;
-      // Reference sky height, not this world's: equal rider height gives equal zoom on every device
-      const allowed = REFERENCE_GROUND_Y * (1 - TOP_MARGIN_RATIO);
+      const allowed = allowedRise();
       if (rise > allowed) target = Math.max(MIN_CAMERA_ZOOM, allowed / rise);
     }
     const tau = target < this.zoom ? ZOOM_OUT_TAU_MS : ZOOM_IN_TAU_MS;

@@ -21,7 +21,8 @@ export type VoiceEvent =
   | "newBest"
   | "skinUnlocked"
   | "biome"
-  | "grind";
+  | "grind"
+  | "bigAir";
 
 /**
  * How a voice event behaves.
@@ -51,6 +52,8 @@ export const VOICE_EVENTS: Readonly<Record<VoiceEvent, VoiceEventConfig>> = {
   // Same priority as cleanTrick on purpose: a grind pays a trick link too, so its landing line
   // fires first and the cooldown then keeps the grind line from cutting it off.
   grind: { chance: 0.4, priority: 10 },
+  // Between sketchy (50) and runStart (40): a big-trick or crash line may cut it off, but it must not cut off a sketchy-landing line.
+  bigAir: { chance: 0.8, priority: 45 },
 };
 
 /** A voice event plus the detail that picks a more specific clip set (crash variant, biome id). */
@@ -97,6 +100,8 @@ export function voiceCueFor(event: GameEvent): VoiceCue | null {
       return { event: "revive" };
     case "biomeChanged":
       return { event: "biome", variant: event.biome };
+    case "bigAir":
+      return { event: "bigAir" };
     case "comboChanged":
       return null;
   }

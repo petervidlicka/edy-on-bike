@@ -60,6 +60,11 @@ DEFAULT_MODEL = "music_v1"
 MIN_SECONDS, MAX_SECONDS = 3, 600  # the API's music_length_ms range, in seconds
 MIN_AUDIO_BYTES = 4096
 TRACK_ID = re.compile(r"^[a-z][a-z0-9_]*$")
+GAME_DIR = REPO / "game"
+# Where the game declares which file a biome plays: `musicTrack: "..."` in its environment file and,
+# for the default suburban track, `const DEFAULT_TRACK = "..."` in MusicPlayer.ts.
+MUSIC_TRACK_LINE = re.compile(r'^\s*musicTrack:\s*"([^"]+)"')
+DEFAULT_TRACK_LINE = re.compile(r'^\s*const DEFAULT_TRACK\s*=\s*"([^"]+)"')
 FATAL_STATUSES = {401, 402, 403}  # bad key or quota: no later request can succeed
 RATE_LIMIT_STATUS = 429  # retried with bounded backoff: a rejected request is not billed
 SERVER_ERROR_STATUSES = {500, 502, 503, 504}  # retried once at most: a retry may be billed twice
@@ -225,6 +230,39 @@ def check_tracks() -> List[str]:
     return problems
 
 
+def game_mismatches(track: str) -> List[str]:
+    """Where the game still loads a different file than `track` installs to.
+
+    Reads the biome's environment file (and `DEFAULT_TRACK` in MusicPlayer.ts for suburban) and
+    returns one message per declaration whose path is not the install target, naming the exact file
+    and line to change and the old file to delete afterwards. Game code is never edited here.
+    """
+    biome = track.split("_")[0]
+    wanted = "/" + str(TRACKS[track]["target"])
+    sources = [(GAME_DIR / "environments" / f"{biome}.ts", MUSIC_TRACK_LINE, 'musicTrack: "{}"')]
+    if biome == "suburban":
+        sources.append((GAME_DIR / "MusicPlayer.ts", DEFAULT_TRACK_LINE, 'const DEFAULT_TRACK = "{}"'))
+    messages: List[str] = []
+    for path, pattern, template in sources:
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            continue
+        for number, text in enumerate(lines, 1):
+            match = pattern.match(text)
+            if not match:
+                continue
+            if match.group(1) != wanted:
+                message = (f'{path.relative_to(REPO)}:{number} loads "{match.group(1)}" but public/{TRACKS[track]["target"]} '
+                           f"is what this tool installs: change it to {template.format(wanted)}")
+                old = PUBLIC_DIR / match.group(1).lstrip("/")
+                if old.is_file() and old.name != TRACKS[track]["target"]:
+                    message += f", then delete public/{old.name} once nothing references it"
+                messages.append(message)
+            break
+    return messages
+
+
 def request_body(track: str, model: str) -> Dict[str, object]:
     """The Music API body for one take of `track`."""
     spec = TRACKS[track]
@@ -253,7 +291,7 @@ def write_atomic(path: Path, data: bytes) -> None:
 
 def next_take_number(folder: Path) -> int:
     """Highest existing take number plus one, so deleting an old take never makes a new one overwrite another."""
-    numbers = [int(f.stem[5:]) for f in folder.glob("take_*.mp3") if f.stem[5:].isdecimal()]
+    numbers = [int(f.stem[5:]) for f in folder.glob("take_*.mp3") if f.stem[5:].isascii() and f.stem[5:].isdecimal()]
     return max(numbers, default=0) + 1
 
 
@@ -355,7 +393,7 @@ def ffmpeg_arguments(ffmpeg: str, source: Path, dest: Path, measured: Optional[D
            f":measured_LRA={measured['input_lra']}:measured_thresh={measured['input_thresh']}"
            f":offset={measured['target_offset']}:linear=true:print_format=summary")
     return [ffmpeg, "-y", "-hide_banner", "-nostats", "-i", str(source), "-af", flt,
-            "-ar", "44100", "-ac", "2", "-c:a", "libmp3lame", "-b:a", "128k", "-f", "mp3", str(dest)]
+            "-map", "0:a", "-map_metadata", "-1", "-ar", "44100", "-ac", "2", "-c:a", "libmp3lame", "-b:a", "128k", "-f", "mp3", str(dest)]
 
 
 def normalise(ffmpeg: str, source: Path, dest: Path) -> Optional[str]:
@@ -403,7 +441,7 @@ def install(track: str, take: str, allow_stale: bool) -> None:
     """
     if track not in TRACKS:
         sys.exit(f"unknown track {track}; choose one of: {', '.join(TRACKS)}")
-    if not take.isdecimal():
+    if re.fullmatch(r"[0-9]+", take) is None:
         sys.exit(f"take must be a number, got {take!r}")
     src = TAKES_DIR / track / f"take_{int(take):02d}.mp3"
     if not src.exists():
@@ -458,6 +496,15 @@ def install(track: str, take: str, allow_stale: bool) -> None:
     if not ffmpeg:
         print("WARNING: ffmpeg not found, so this track is NOT level-matched with the others (the game plays "
               "every track at one gain). Run `brew install ffmpeg` and install the take again.", file=sys.stderr)
+    mismatches = game_mismatches(track)
+    if mismatches:
+        print("\n" + "!" * 72, file=sys.stderr)
+        print("NOTE: the game will NOT play this file yet, so listening in the game still plays the old track.",
+              file=sys.stderr)
+        for message in mismatches:
+            print(f"  {message}", file=sys.stderr)
+        print("(Game code is not changed by this tool.)", file=sys.stderr)
+        print("!" * 72 + "\n", file=sys.stderr)
     print("Listen in the game, then commit the file. Record the source in the commit message: "
           "generated with ElevenLabs Music (see scripts/audio/README.md).")
 
@@ -491,11 +538,17 @@ def main() -> None:
             print("Problems in TRACKS:\n" + "\n".join(problems), file=sys.stderr)
             sys.exit(2)
         print(f"{len(TRACKS)} music candidates OK")
+        for biome in BIOMES:
+            for message in game_mismatches(f"{biome}_a"):
+                print(f"info: {message}")
         return
     if args.list:
         for name, spec in TRACKS.items():
             print(f"{name} -> public/{spec['target']} ({spec['seconds']} s): {spec['prompt']}")
         print(f"Shared suffix: {STYLE}")
+        for biome in BIOMES:
+            for message in game_mismatches(f"{biome}_a"):
+                print(f"info: {message}")
         return
     if args.install:
         install(args.install[0], args.install[1], args.allow_stale)

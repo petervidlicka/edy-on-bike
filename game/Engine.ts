@@ -441,6 +441,7 @@ export class Engine {
   private progressBiomes(dt: number, widestView: ViewBounds): void {
     const envResult = this.envManager.update(dt, this.elapsedMs);
     if (envResult.biomeStarted) this.emit({ type: "biomeChanged", biome: envResult.biomeStarted });
+    if (envResult.musicPreload) this.sound.preloadMusic(envResult.musicPreload);
     if (envResult.musicCrossfade) {
       this.sound.crossfadeTo(envResult.musicCrossfade.track, envResult.musicCrossfade.durationMs);
     }

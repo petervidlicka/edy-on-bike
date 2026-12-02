@@ -17,7 +17,8 @@ describe("EnvironmentManager", () => {
   it("starts in the suburbs and moves on after BIOME_DURATION_MS", () => {
     const manager = new EnvironmentManager();
     expect(manager.getCurrentEnvironment().id).toBe("suburban");
-    expect(manager.update(1, BIOME_MS - 1)).toEqual({});
+    expect(manager.update(1, BIOME_MS - 11_000)).toEqual({});
+    expect(manager.update(1, BIOME_MS - 1)).toEqual({ musicPreload: "/music-dubai.mp3" });
 
     const started = manager.update(1, BIOME_MS);
     expect(started.biomeStarted).toBe("dubai");
@@ -116,5 +117,32 @@ describe("EnvironmentManager", () => {
     expect(first).toHaveLength(1);
     expect(first[0].alpha).toBe(1);
     expect(manager.getSkylines()).toBe(first);
+  });
+
+  describe("music preload", () => {
+    it("announces the next biome's track once, about 10 s before the change", () => {
+      const manager = new EnvironmentManager();
+      expect(manager.update(1, 49_999).musicPreload).toBeUndefined();
+      expect(manager.update(1, 50_000).musicPreload).toBe("/music-dubai.mp3");
+      expect(manager.update(1, 55_000).musicPreload).toBeUndefined();
+    });
+
+    it("announces again for each following biome and after a forced change", () => {
+      const manager = new EnvironmentManager();
+      manager.update(1, BIOME_MS);
+      manager.update(TRANSITION_FRAMES, BIOME_MS + 1);
+      expect(manager.update(1, 2 * BIOME_MS - 10_000).musicPreload).toBe("/music-austria.mp3");
+
+      manager.forceNextBiome(); // austria; the next change is a full biome after the last update (2B - 10 s)
+      manager.update(TRANSITION_FRAMES, 2 * BIOME_MS);
+      expect(manager.update(1, 3 * BIOME_MS - 20_000).musicPreload).toBe("/music-tokyo.m4a");
+    });
+
+    it("starts over after a reset", () => {
+      const manager = new EnvironmentManager();
+      manager.update(1, 50_000);
+      manager.reset();
+      expect(manager.update(1, 50_000).musicPreload).toBe("/music-dubai.mp3");
+    });
   });
 });

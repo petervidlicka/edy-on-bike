@@ -359,6 +359,7 @@ export class Engine {
       jumpPlayer(this.player);
       if (this.player.jumpCount > prevCount) {
         this.sound.playJump(prevCount === 1);
+        if (prevCount === 0 && this.player.rampBoost) this.sound.playRampLaunch();
       }
       // Jumping off the top ends the grind right away rather than on the next frame
       if (this.scoring.grinding && !this.player.ridingObstacle) this.scoring.endGrind();
@@ -369,22 +370,22 @@ export class Engine {
 
   backflip(): void {
     if (this.state !== GameState.RUNNING) return;
-    startBackflip(this.player);
+    if (startBackflip(this.player)) this.sound.playTrickSwoosh();
   }
 
   frontflip(): void {
     if (this.state !== GameState.RUNNING) return;
-    startFrontflip(this.player);
+    if (startFrontflip(this.player)) this.sound.playTrickSwoosh();
   }
 
   superman(): void {
     if (this.state !== GameState.RUNNING) return;
-    startSuperman(this.player);
+    if (startSuperman(this.player)) this.sound.playTrickSwoosh();
   }
 
   noHander(): void {
     if (this.state !== GameState.RUNNING) return;
-    startNoHander(this.player);
+    if (startNoHander(this.player)) this.sound.playTrickSwoosh();
   }
 
   /**
@@ -461,6 +462,7 @@ export class Engine {
       const hadPose = this.player.activeTrick !== TrickType.NONE;
       this.landingSurfaceY = Math.min(this.groundY, this.player.y + this.player.height);
       if (processTrickLanding(trickCtx, hadFlip, hadPose, prevBackflipAngle, prevFlipDirection, FULL_FLIP, FLIP_TOLERANCE, SKETCHY_TOLERANCE)) return;
+      this.sound.playLandThump();
     }
 
     this.scoring.tick(dtMs, dt);
@@ -471,8 +473,10 @@ export class Engine {
     this.updateObstacles(dt, widestView);
 
     // Ramp interaction (before collision checks)
+    const onSurface = this.player.isOnGround || this.player.ridingObstacle !== null;
     processRampInteractions(this.player, this.obstacles, this.groundY, dt);
     processRidingState(this.player);
+    if (onSurface && !this.player.isOnGround && !this.player.ridingObstacle && this.player.rampBoost) this.sound.playRampLaunch();
     this.scoring.updateGrind(dtMs, dt);
 
     // Collision detection

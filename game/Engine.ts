@@ -45,6 +45,7 @@ import { TrickBoost } from "./multiplayer/TrickBoost";
 import { Camera, MIN_CAMERA_ZOOM, getViewBounds, zoomTargetFor } from "./Camera";
 import { BIG_AIR_ZOOM, BigAirTrigger } from "./BigAirTrigger";
 import type { ViewBounds } from "./Camera";
+import { ApproachHintTrigger } from "./ApproachHintTrigger";
 import { drawHeightMarker } from "./rendering/HeightMarker";
 import { computeBackingSize, quantizeRenderScale, setRenderScale } from "./rendering/resolution";
 import { computeBaseTransform, computeWorldView, PILLARBOX_COLOR } from "./rendering/worldView";
@@ -168,6 +169,8 @@ export class Engine {
   private multiplayer: MultiplayerAdapter | null = null;
   /** Zooms out for big air so the rider never leaves the screen. Render-only. */
   private camera = new Camera();
+  /** Once-per-run gate for the `obstacleApproaching` onboarding hint. */
+  private approachHints = new ApproachHintTrigger();
   /** Once-per-jump gate for the `bigAir` event. */
   private bigAir = new BigAirTrigger();
   /** Multiplayer only: landed tricks push the rider forward so the leader stands out from the ghosts. */
@@ -340,6 +343,7 @@ export class Engine {
     this.envManager.reset();
     this.boost?.reset();
     this.camera.reset();
+    this.approachHints.reset();
     this.bigAir.reset();
     this.player = createPlayer(this.groundY, this.canvasW);
     this.scenery.reset(this.envManager.getCurrentEnvironment(), this.canvasW, this.canvasH, this.groundY);
@@ -479,6 +483,7 @@ export class Engine {
     updateFloatingTexts(this.floatingTexts, dt);
 
     this.updateObstacles(dt, widestView);
+    this.emitApproachHints();
 
     // Ramp interaction (before collision checks)
     const onSurface = this.player.isOnGround || this.player.ridingObstacle !== null;
@@ -571,6 +576,17 @@ export class Engine {
     this.score += points;
     this.distance = this.score * SCORE_PER_PX;
     this.callbacks.onScoreUpdate(this.score);
+  }
+
+  /** Tells the UI when the first ramp / rideable of the run is close, for the one-time hints. */
+  private emitApproachHints(): void {
+    // Nobody shows the hints in multiplayer or on the debug course; once both fired there is nothing left to find
+    if (this.multiplayer || this.debugCourse.active || this.approachHints.done) return;
+    const riderFront = this.player.x + this.player.width;
+    for (const obs of this.obstacles) {
+      const kind = obs.ramp ? "ramp" : obs.rideable ? "rideable" : null;
+      if (kind && this.approachHints.update(kind, obs.x - riderFront)) this.emit({ type: "obstacleApproaching", kind });
+    }
   }
 
   /** Moves obstacles, culls the ones left behind and spawns the next one when its gap is covered. */

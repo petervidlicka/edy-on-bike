@@ -9,6 +9,7 @@
 import type { BiomeId } from "./environments/types";
 import type { CrashVariantId } from "./crashes/types";
 import type { ObstacleType } from "./types";
+import type { ApproachKind } from "./ApproachHintTrigger";
 
 /** Why a trick chain ended. */
 export type ComboEndReason = "expired" | "sketchy" | "crash";
@@ -32,6 +33,9 @@ export type ComboEndReason = "expired" | "sketchy" | "crash";
  *   lines and sounds can match it.
  * - `revive`: the ambulance brought the rider back.
  * - `biomeChanged`: the transition into a new biome started.
+ * - `obstacleApproaching`: the first ramp (`kind: "ramp"`) or rideable obstacle (`"rideable"`) of
+ *   the run came within hint range ahead of the rider, at most once per kind per run (see
+ *   `APPROACH_HINT_DISTANCE`). Never fired on the debug course.
  * - `bigAir`: fires once per jump, when the rider climbs high enough for a clearly visible
  *   camera zoom-out (well above where the zoom begins, see `BIG_AIR_ZOOM`).
  */
@@ -44,6 +48,7 @@ export type GameEvent =
   | { type: "crash"; variant: CrashVariantId }
   | { type: "revive" }
   | { type: "biomeChanged"; biome: BiomeId }
+  | { type: "obstacleApproaching"; kind: ApproachKind }
   | { type: "bigAir" };
 
 /** Receives every engine event; used by React screens for haptics, toasts, etc. */

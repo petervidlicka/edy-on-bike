@@ -24,6 +24,7 @@ import { badge, color, font, formatScore, glassSurfaceSmall, radius, safeInset, 
 import { usePauseOnHidden } from "@/hooks/usePauseOnHidden";
 import { useGameEngine } from "@/hooks/useGameEngine";
 import { useEngineInput } from "@/hooks/useEngineInput";
+import { showsDpad, useControlMode } from "@/hooks/useControlMode";
 
 /** Scores stream in at ~15 Hz per player; a few standings refreshes per second is plenty. */
 const STANDINGS_REFRESH_MS = 250;
@@ -102,6 +103,7 @@ export function MultiplayerGameCanvas({
   const handleJump = useCallback(() => engineRef.current?.jump(), [engineRef]);
 
   useEngineInput(engineRef, canvasRef, { allowIdleStart: false });
+  const [controlMode] = useControlMode();
 
   usePauseOnHidden(engineRef);
 
@@ -235,6 +237,7 @@ export function MultiplayerGameCanvas({
             onFrontflip={() => engineRef.current?.frontflip()}
             onSuperman={() => engineRef.current?.superman()}
             onNoHander={() => engineRef.current?.noHander()}
+            hidden={!showsDpad(controlMode)}
           />
         </>
       )}

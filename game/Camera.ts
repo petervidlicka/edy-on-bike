@@ -47,22 +47,19 @@ export function getViewBounds(zoom: number, canvasW: number, canvasH: number, gr
 }
 
 /**
- * The rider rise (px above the road) beyond which the camera zooms out. Uses the reference
- * view's sky height, not this world's: equal rider height gives equal zoom on every device.
+ * The zoom the camera is heading for at a given rider height. The single home of the zoom-out
+ * threshold, shared by `Camera.update` and the big-air voice cue so they cannot disagree.
+ * The threshold uses the reference view's sky height, not this world's: equal rider height
+ * gives equal zoom on every device.
+ * @param focusTopY - World y of the rider's top edge, or null when there is nothing to follow.
+ * @param groundY - World y of the road surface (the rise is measured from it).
+ * @returns 1 at or below the threshold, otherwise a value down to MIN_CAMERA_ZOOM.
  */
-function allowedRise(): number {
-  return REFERENCE_GROUND_Y * (1 - TOP_MARGIN_RATIO);
-}
-
-/**
- * Whether the rider is high enough that the camera zooms out. Shares its threshold with
- * `Camera.update`, so "big air" cues and the zoom itself can never disagree.
- * @param focusTopY - World y of the rider's top edge.
- * @param groundY - World y of the road surface.
- * @returns True only when the rise is strictly above the zoom-out threshold.
- */
-export function isZoomedOutHeight(focusTopY: number, groundY: number): boolean {
-  return groundY - focusTopY > allowedRise();
+export function zoomTargetFor(focusTopY: number | null, groundY: number): number {
+  if (focusTopY === null) return 1;
+  const rise = groundY - focusTopY;
+  const allowed = REFERENCE_GROUND_Y * (1 - TOP_MARGIN_RATIO);
+  return rise > allowed ? Math.max(MIN_CAMERA_ZOOM, allowed / rise) : 1;
 }
 
 /**
@@ -80,12 +77,7 @@ export class Camera {
    * @param groundY - World y of the road surface (the rise is measured from it; the zoom threshold is not).
    */
   update(rawDt: number, focusTopY: number | null, groundY: number): void {
-    let target = 1;
-    if (focusTopY !== null) {
-      const rise = groundY - focusTopY;
-      const allowed = allowedRise();
-      if (rise > allowed) target = Math.max(MIN_CAMERA_ZOOM, allowed / rise);
-    }
+    const target = zoomTargetFor(focusTopY, groundY);
     const tau = target < this.zoom ? ZOOM_OUT_TAU_MS : ZOOM_IN_TAU_MS;
     this.zoom += (target - this.zoom) * (1 - Math.exp(-rawDt / tau));
     if (Math.abs(target - this.zoom) < 0.001) this.zoom = target;

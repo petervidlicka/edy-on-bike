@@ -42,8 +42,8 @@ import type { MultiplayerAdapter } from "./multiplayer/MultiplayerAdapter";
 import type { GhostSnapshot } from "./multiplayer/protocol";
 import { drawGhostPlayer } from "./multiplayer/GhostPlayerRenderer";
 import { TrickBoost } from "./multiplayer/TrickBoost";
-import { Camera, MIN_CAMERA_ZOOM, getViewBounds, isZoomedOutHeight } from "./Camera";
-import { BigAirTrigger } from "./BigAirTrigger";
+import { Camera, MIN_CAMERA_ZOOM, getViewBounds, zoomTargetFor } from "./Camera";
+import { BIG_AIR_ZOOM, BigAirTrigger } from "./BigAirTrigger";
 import type { ViewBounds } from "./Camera";
 import { drawHeightMarker } from "./rendering/HeightMarker";
 import { computeBackingSize, quantizeRenderScale, setRenderScale } from "./rendering/resolution";
@@ -310,7 +310,6 @@ export class Engine {
   start(): void {
     if (this.state !== GameState.IDLE) return;
     this.state = GameState.RUNNING;
-    this.bigAir.reset();
     this.nextObstacleGap = nextSpawnGap(this.speed, this.elapsedMs, this.random);
     this.sound.startMusic();
     // First user gesture: the one place the voice clips may be fetched and decoded
@@ -468,7 +467,7 @@ export class Engine {
       if (processTrickLanding(trickCtx, hadFlip, hadPose, prevBackflipAngle, prevFlipDirection, FULL_FLIP, FLIP_TOLERANCE, SKETCHY_TOLERANCE)) return;
     }
 
-    if (this.bigAir.update(isZoomedOutHeight(this.player.y, this.groundY), this.player.isOnGround)) {
+    if (this.bigAir.update(zoomTargetFor(this.player.y, this.groundY) <= BIG_AIR_ZOOM, this.player.isOnGround)) {
       this.emit({ type: "bigAir" });
     }
 
@@ -608,7 +607,6 @@ export class Engine {
   private startCrash(cause: CrashCause): void {
     // Crashes are local only (multiplayer ghosts just fade), so Math.random is safe here
     const variant = pickVariant(cause, Math.random);
-    this.bigAir.reset(); // re-armed for the revived rider, who is back on the ground
     this.emit({ type: "crash", variant });
     // A crash ends the chain without paying a cash-in; a revive starts a fresh one
     this.scoring.onCrash();

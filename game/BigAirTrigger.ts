@@ -4,6 +4,14 @@
  */
 
 /**
+ * Zoom target at or below which a jump counts as big air. The camera starts zooming at a top-edge
+ * rise of about 239 px, which a well-timed ground double jump (about 253 px, zoom about 0.95)
+ * already crosses with barely visible effect. 0.85 needs a rise of about 282 px, so only ramp and
+ * container launches (about 292 px and up) get the nervous line.
+ */
+export const BIG_AIR_ZOOM = 0.85;
+
+/**
  * Fires once per airtime when the rider first climbs past the camera's zoom-out height.
  * Dipping back under the height mid-air does not re-arm it: only touching the ground does,
  * so a jump hovering around the threshold cannot announce itself twice.

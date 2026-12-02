@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { Camera, cameraPivotX, getViewBounds, isZoomedOutHeight, MIN_CAMERA_ZOOM } from "./Camera";
+import { Camera, cameraPivotX, getViewBounds, zoomTargetFor, MIN_CAMERA_ZOOM } from "./Camera";
+import { BIG_AIR_ZOOM } from "./BigAirTrigger";
 import { REFERENCE_GROUND_Y } from "./worldReference";
 
 const W = 1000;
@@ -59,27 +60,35 @@ describe("Camera", () => {
   });
 });
 
-describe("isZoomedOutHeight", () => {
+describe("zoomTargetFor", () => {
   const allowed = REFERENCE_GROUND_Y * (1 - 0.18);
 
-  it("is false at and below the threshold and true above it, matching the zoom target", () => {
-    for (const rise of [10, allowed - 1, allowed]) {
-      expect(isZoomedOutHeight(GROUND - rise, GROUND)).toBe(false);
+  it("is 1 at and below the threshold and null means nothing to follow", () => {
+    expect(zoomTargetFor(null, GROUND)).toBe(1);
+    for (const rise of [10, allowed - 1, allowed]) expect(zoomTargetFor(GROUND - rise, GROUND)).toBe(1);
+  });
+
+  it("matches where the camera settles above the threshold and clamps at MIN_CAMERA_ZOOM", () => {
+    for (const rise of [allowed + 20, allowed * 1.3, 100_000]) {
       const camera = new Camera();
       camera.update(100_000, GROUND - rise, GROUND);
-      expect(camera.zoom).toBe(1);
+      expect(camera.zoom).toBeCloseTo(zoomTargetFor(GROUND - rise, GROUND), 10);
     }
-    const camera = new Camera();
-    camera.update(100_000, GROUND - (allowed + 1), GROUND);
-    expect(isZoomedOutHeight(GROUND - (allowed + 1), GROUND)).toBe(true);
-    expect(camera.zoom).toBeLessThan(1);
+    expect(zoomTargetFor(GROUND - allowed - 1, GROUND)).toBeLessThan(1);
+    expect(zoomTargetFor(-100_000, GROUND)).toBe(MIN_CAMERA_ZOOM);
   });
 
   it("depends only on the rise, not the world height", () => {
-    for (const ground of [300, 450, 900]) {
-      // Half a pixel either side of the threshold keeps float rounding out of the picture
-      expect(isZoomedOutHeight(ground - allowed + 0.5, ground)).toBe(false);
-      expect(isZoomedOutHeight(ground - allowed - 0.5, ground)).toBe(true);
+    const rise = allowed * 1.2;
+    const reference = zoomTargetFor(REFERENCE_GROUND_Y - rise, REFERENCE_GROUND_Y);
+    for (const ground of [REFERENCE_GROUND_Y, REFERENCE_GROUND_Y * 1.5, REFERENCE_GROUND_Y * 2]) {
+      expect(zoomTargetFor(ground - rise, ground)).toBeCloseTo(reference, 10);
     }
+  });
+
+  it("counts a ramp launch as big air but not a ground double jump", () => {
+    const g = REFERENCE_GROUND_Y;
+    expect(zoomTargetFor(g - 253, g)).toBeGreaterThan(BIG_AIR_ZOOM);
+    expect(zoomTargetFor(g - 292, g)).toBeLessThanOrEqual(BIG_AIR_ZOOM);
   });
 });

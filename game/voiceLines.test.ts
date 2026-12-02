@@ -10,8 +10,13 @@ describe("bigAir voice line", () => {
     expect(clipKeysFor({ event: "bigAir" })).toEqual(["big-air"]);
   });
 
+  it("is not holdable, so it is never said late; other events default to holdable", () => {
+    expect(VOICE_EVENTS.bigAir.holdable).toBe(false);
+    expect(VOICE_EVENTS.runStart.holdable).toBeUndefined();
+  });
+
   it("sits between runStart and sketchy in priority", () => {
-    expect(VOICE_EVENTS.bigAir).toEqual({ chance: 0.8, priority: 45 });
+    expect(VOICE_EVENTS.bigAir).toMatchObject({ chance: 0.8, priority: 45 });
     expect(VOICE_EVENTS.bigAir.priority).toBeLessThan(VOICE_EVENTS.sketchy.priority);
     expect(VOICE_EVENTS.bigAir.priority).toBeGreaterThan(VOICE_EVENTS.runStart.priority);
   });

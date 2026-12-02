@@ -32,8 +32,8 @@ export type ComboEndReason = "expired" | "sketchy" | "crash";
  *   lines and sounds can match it.
  * - `revive`: the ambulance brought the rider back.
  * - `biomeChanged`: the transition into a new biome started.
- * - `bigAir`: fires once per jump, at the moment the rider first climbs past the camera's
- *   zoom-out height (the same height that starts the big-air zoom).
+ * - `bigAir`: fires once per jump, when the rider climbs high enough for a clearly visible
+ *   camera zoom-out (well above where the zoom begins, see `BIG_AIR_ZOOM`).
  */
 export type GameEvent =
   | { type: "runStart"; ranked: boolean }

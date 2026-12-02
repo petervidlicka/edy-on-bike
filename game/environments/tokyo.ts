@@ -219,7 +219,7 @@ export const TOKYO_ENVIRONMENT: EnvironmentDefinition = {
   },
   backgroundDrawers: TOKYO_BACKGROUND_DRAWERS,
   obstaclePool: TOKYO_OBSTACLE_POOL,
-  musicTrack: "/music-tokyo.m4a",
+  musicTrack: "/music-tokyo.mp3",
   particleOverlay: {
     type: "rain",
     density: 0.55,

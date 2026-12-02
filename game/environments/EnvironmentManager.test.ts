@@ -135,7 +135,7 @@ describe("EnvironmentManager", () => {
 
       manager.forceNextBiome(); // austria; the next change is a full biome after the last update (2B - 10 s)
       manager.update(TRANSITION_FRAMES, 2 * BIOME_MS);
-      expect(manager.update(1, 3 * BIOME_MS - 20_000).musicPreload).toBe("/music-tokyo.m4a");
+      expect(manager.update(1, 3 * BIOME_MS - 20_000).musicPreload).toBe("/music-tokyo.mp3");
     });
 
     it("announces the suburban track on the lap from the last biome back to the first", () => {

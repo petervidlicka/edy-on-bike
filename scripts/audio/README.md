@@ -71,7 +71,9 @@ key, mood, instrumentation, and the arc of the first minute). They describe a st
 or ask to copy a specific song, artist or melody: the model invents the melody. Suburbs has one
 candidate (`suburban_a`; take several). The other biomes have `<biome>_a` (the prompt as written) and
 `<biome>_b` (the same plus one optional addition: a Middle Eastern accent for Dubai, a shared
-"16-bit arcade synth lead and punchy drums" thread for Austria and Tokyo). A short shared suffix
+"16-bit arcade synth lead and punchy drums" thread for Austria and Tokyo). Austria also has
+`austria_c`: `austria_b` plus an après-ski mountain-hut flavour (a lively button accordion hook,
+oom-pah accents, dulcimer, zither and cowbell) for a more traditional Austrian folk feel. A short shared suffix
 (instrumental, no vocals, no spoken words) is added to each, and `force_instrumental` is set.
 
 **Length: 90 s.** A biome lasts 60 s and each biome change restarts the incoming track from 0:00
@@ -82,13 +84,10 @@ with ffmpeg (two-pass `loudnorm`, -14 LUFS integrated, -1.5 dBTP, 128 kbps stere
 writing to a temporary file and renaming it into place. Without ffmpeg the take is copied as-is with
 a warning that it is not level-matched; install it again after `brew install ffmpeg`.
 
-**Tokyo and the game.** Tokyo installs to `public/music-tokyo.mp3`, but the game still loads
-`/music-tokyo.m4a` (`musicTrack` in `game/environments/tokyo.ts`). The tool never edits game code, so
-after installing Tokyo you still hear the old track until a later change points `musicTrack` at
-`"/music-tokyo.mp3"` and `public/music-tokyo.m4a` is deleted. `--install` prints a prominent note
-naming the exact file and line whenever the game's declared path (for suburban, also
-`DEFAULT_TRACK` in `game/MusicPlayer.ts`) differs from the installed file, and `--list` and
-`--check` show the same as an `info:` line.
+**Game and target.** The tool never edits game code. `--install` prints a prominent note naming the
+exact file and line whenever the path the game declares (`musicTrack` in `game/environments/<biome>.ts`;
+for suburban, also `DEFAULT_TRACK` in `game/MusicPlayer.ts`) differs from the installed file, and
+`--list` and `--check` show the same as an `info:` line. No note means the game plays the file.
 
 Each take has a `take_NN.json` next to it recording its prompt, model, format and length.
 `--install` shows it and refuses a take made from a different prompt or length (`--allow-stale`

@@ -12,7 +12,8 @@
     "cap:android": "npx cap open android",
     "voice:manifest": "node scripts/voice-manifest.mjs",
     "cap:assets": "npx @capacitor/assets generate --iconBackgroundColor '#18181b' --splashBackgroundColor '#18181b'",
-    "test": "vitest run"
+    "test": "vitest run",
+    "icons:render": "node scripts/icons/render.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.3",

@@ -98,6 +98,7 @@ export function voiceCueFor(event: GameEvent): VoiceCue | null {
     case "biomeChanged":
       return { event: "biome", variant: event.biome };
     case "comboChanged":
+    case "obstacleApproaching":
       return null;
   }
 }

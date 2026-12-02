@@ -32,6 +32,9 @@ export type ComboEndReason = "expired" | "sketchy" | "crash";
  *   lines and sounds can match it.
  * - `revive`: the ambulance brought the rider back.
  * - `biomeChanged`: the transition into a new biome started.
+ * - `obstacleApproaching`: the first ramp (`kind: "ramp"`) or rideable obstacle (`"rideable"`) of
+ *   the run came within hint range ahead of the rider, at most once per kind per run (see
+ *   `APPROACH_HINT_DISTANCE`). Never fired on the debug course.
  */
 export type GameEvent =
   | { type: "runStart"; ranked: boolean }
@@ -41,7 +44,8 @@ export type GameEvent =
   | { type: "grindEnded"; obstacle: ObstacleType; points: number }
   | { type: "crash"; variant: CrashVariantId }
   | { type: "revive" }
-  | { type: "biomeChanged"; biome: BiomeId };
+  | { type: "biomeChanged"; biome: BiomeId }
+  | { type: "obstacleApproaching"; kind: "ramp" | "rideable" };
 
 /** Receives every engine event; used by React screens for haptics, toasts, etc. */
 export type GameEventHandler = (event: GameEvent) => void;

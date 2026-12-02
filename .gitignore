@@ -34,6 +34,10 @@ yarn-error.log*
 .env*
 !.env.capacitor
 !.env.local.example
+!.env.op
+
+# generated audio takes (candidates to listen to; chosen ones are installed into public/)
+/scripts/audio_sources/
 
 # vercel
 .vercel

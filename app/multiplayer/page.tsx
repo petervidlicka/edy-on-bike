@@ -13,6 +13,7 @@ import { MultiplayerResults } from "@/components/MultiplayerResults";
 import { MultiplayerBackdrop } from "@/components/MultiplayerBackdrop";
 import { useSavedSkinState } from "@/hooks/useSavedSkinState";
 import { useMultiplayerRoom } from "@/hooks/useMultiplayerRoom";
+import { useInviteRoomCode } from "@/hooks/useInviteRoomCode";
 
 /** Multiplayer entry point; owns the room connection for the whole lobby → race → results loop. */
 export default function MultiplayerPage() {
@@ -38,6 +39,7 @@ export default function MultiplayerPage() {
     disconnect,
   } = useMultiplayerRoom();
   const [skinState] = useSavedSkinState();
+  const invitedCode = useInviteRoomCode();
 
   const handleLeave = useCallback(() => {
     disconnect();
@@ -55,6 +57,7 @@ export default function MultiplayerPage() {
       {phase === "lobby" && (
         <MultiplayerLobby
           roomCode={roomCode}
+          initialJoinCode={invitedCode ?? undefined}
           localPlayerId={localPlayerId}
           players={players}
           error={error}

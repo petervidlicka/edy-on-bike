@@ -6,7 +6,7 @@ import { useEffect } from "react";
 import type { Engine } from "@/game/Engine";
 import { GameState } from "@/game/types";
 import { addGamepadPressListener, type GamepadPressEvent } from "@/lib/gamepad";
-import { isButton, isTyping } from "@/lib/dom";
+import { isButton, isModalOpen, isTyping } from "@/lib/dom";
 import { createTouchRouter, type TouchPoint } from "@/game/input/touchRouter";
 import { useControlMode, usesSwipe } from "./useControlMode";
 
@@ -79,6 +79,7 @@ export function useEngineInput(
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isModalOpen()) return; // a dialog (About) owns the keyboard
       const engine = engineRef.current;
       engine?.unlockAudio();
       // Esc/P only pause here; resuming is the pause menu's job (it shows the countdown).
@@ -101,6 +102,7 @@ export function useEngineInput(
 
     // Gamepad presses never repeat, so a held button can't skip the crash or queue tricks
     const handleGamepad = (e: GamepadPressEvent) => {
+      if (isModalOpen()) return;
       const { button } = e.detail;
       // Presses come from a requestAnimationFrame poll, not a user gesture, so this cannot unlock
       // a suspended context; it only helps where the browser already allows audio
@@ -124,7 +126,7 @@ export function useEngineInput(
 
     const handleTouch = (e: TouchEvent) => {
       engineRef.current?.unlockAudio();
-      if (isTyping(e.target) || isButton(e.target)) return;
+      if (isModalOpen() || isTyping(e.target) || isButton(e.target)) return;
       e.preventDefault();
       if (!swipeEnabled) {
         jumpIfAllowed();
@@ -135,6 +137,7 @@ export function useEngineInput(
     };
 
     const handleTouchMove = (e: TouchEvent) => {
+      if (isModalOpen()) return;
       e.preventDefault();
       router.touchMove(toPoints(e.changedTouches));
     };

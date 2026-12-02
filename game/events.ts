@@ -14,13 +14,28 @@ import type { ObstacleType } from "./types";
 export type ComboEndReason = "expired" | "sketchy" | "crash";
 
 /**
+ * Stable identity of a trick, for logic that must not match on display labels
+ * ("Double No Hander!"). "grind" is a ride along a rideable obstacle, which scores as a
+ * combo link through the same `trickLanded` event (the obstacle is on `grindEnded`).
+ */
+export type TrickId = "backflip" | "frontflip" | "superman" | "noHander" | "grind";
+
+/** One trick in a landing and how many times it was completed (a "Double" has count 2). */
+export interface TrickPart {
+  id: TrickId;
+  count: number;
+}
+
+/**
  * Something notable that happened during a run.
  * - `runStart`: a run began (not fired again when a revive resumes it). `ranked` is false when
  *   the run can't go on the public leaderboard (debug course, IDDQD typed beforehand); the
  *   engine owns this so every way of restarting (pause menu included) resets it together.
  * - `trickLanded`: a trick landing was scored; `points` is what was paid (after the chain
  *   multiplier, which is also given), `big` marks standout tricks (by their base bonus,
- *   see `BIG_TRICK_POINTS`) for stronger feedback.
+ *   see `BIG_TRICK_POINTS`) for stronger feedback. `tricks` says what was landed (one entry
+ *   per trick, two for a pose + flip combination), built from the same data as the display
+ *   `label`; match on it, never on the label.
  * - `comboChanged`: a landing extended the trick chain.
  * - `comboEnded`: a chain of 2+ links ended; `reason` tells a time-out ("expired") or a
  *   sketchy landing ("sketchy") from a "crash", which pays no cash-in.
@@ -35,7 +50,7 @@ export type ComboEndReason = "expired" | "sketchy" | "crash";
  */
 export type GameEvent =
   | { type: "runStart"; ranked: boolean }
-  | { type: "trickLanded"; label: string; points: number; sketchy: boolean; big: boolean; multiplier: number }
+  | { type: "trickLanded"; label: string; tricks: readonly TrickPart[]; points: number; sketchy: boolean; big: boolean; multiplier: number }
   | { type: "comboChanged"; links: number; multiplier: number }
   | { type: "comboEnded"; links: number; multiplier: number; total: number; reason: ComboEndReason }
   | { type: "grindEnded"; obstacle: ObstacleType; points: number }

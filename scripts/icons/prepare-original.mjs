@@ -16,7 +16,7 @@
  *  4. Derive every other size and layer from the master (Android adaptive layers, splash
  *     tile, web/PWA icons) so they all share one look.
  */
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
@@ -162,15 +162,15 @@ await save(
   const size = Math.round(MASTER * k);
   const cx = (box.x0 + box.w / 2) * k;
   const cy = (box.y0 + box.h / 2) * k;
-  const feather = Math.round(size * 0.06);
+  const feather = Math.round(size * 0.02); // narrow, so the cloud near the left edge is not faded
   const maskSvg = Buffer.from(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}"><rect x="${feather * 1.5}" y="${feather * 1.5}" width="${size - feather * 3}" height="${size - feather * 3}" fill="#fff"/></svg>`,
   );
-  const alpha = await sharp(maskSvg).blur(feather / 2).extractChannel(0).toBuffer();
-  const art = await master()
-    .resize(size, size, { kernel: "lanczos3" })
-    .removeAlpha()
-    .joinChannel(alpha)
+  const alpha = await sharp(maskSvg).blur(feather / 2).extractChannel(3).raw().toBuffer();
+  // Resize in its own pass: sharp applies joinChannel before resize within one pipeline
+  const small = await master().resize(size, size, { kernel: "lanczos3" }).removeAlpha().png().toBuffer();
+  const art = await sharp(small)
+    .joinChannel(alpha, { raw: { width: size, height: size, channels: 1 } })
     .png()
     .toBuffer();
   const left = Math.round(MASTER / 2 - cx);

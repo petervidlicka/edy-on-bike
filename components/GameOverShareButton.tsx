@@ -10,7 +10,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RunStats } from "@/game/RunStats";
 import type { SkinDefinition } from "@/game/types";
-import { isNative } from "@/lib/platform";
 import { share, type ShareImage, type ShareResult } from "@/lib/share";
 import { buildRunCard, type RunCardContent } from "@/lib/runCard";
 import { renderRunCard } from "@/lib/renderRunCard";
@@ -75,15 +74,22 @@ export function GameOverShareButton({ score, bestScore, skin, runStats, locked }
     return () => clearTimeout(id);
   }, [status]);
 
-  /** Opens the share sheet; no awaits before it, so a fresh tap still counts as user activation. */
+  /**
+   * Opens the share sheet. On the web there are no awaits before `navigator.share`, so a
+   * fresh tap still counts as user activation; the native app has no such requirement but
+   * writes the file first, so `isStillWanted` stops a sheet opening after a restart.
+   */
   const shareCard = useCallback((card: CachedCard) => {
     busyRef.current = true;
-    return share({
-      title: card.content.shareTitle,
-      text: card.content.shareText,
-      url: card.content.shareUrl,
-      image: card.image,
-    }).then((result) => {
+    return share(
+      {
+        title: card.content.shareTitle,
+        text: card.content.shareText,
+        url: card.content.shareUrl,
+        image: card.image,
+      },
+      { isStillWanted: () => !unmountedRef.current },
+    ).then((result) => {
       busyRef.current = false;
       if (unmountedRef.current) return;
       // A dismissed share sheet isn't worth a message
@@ -102,14 +108,6 @@ export function GameOverShareButton({ score, bestScore, skin, runStats, locked }
     const content = buildRunCard({ score, bestScore, skin, runStats });
     busyRef.current = true;
     setStatus("working");
-
-    // The app can't send the picture yet, so skip drawing it and share the text and link
-    if (isNative()) {
-      const result = await share({ title: content.shareTitle, text: content.shareText, url: content.shareUrl });
-      busyRef.current = false;
-      if (!unmountedRef.current) setStatus(result === "cancelled" ? "idle" : result);
-      return;
-    }
 
     let blob: Blob;
     try {

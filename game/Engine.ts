@@ -31,7 +31,7 @@ import type { FloatingTextStyle } from "./rendering/FloatingTextRenderer";
 import { spawnObstacle, nextSpawnGap, moveObstacle, spawnGapPadding } from "./Obstacle";
 import { DebugCourse } from "./DebugCourse";
 import { checkCollision, checkRideableCollision } from "./Collision";
-import { processRampInteractions, processRidingState } from "./RampPhysics";
+import { isRampLaunch, processRampInteractions, processRidingState } from "./RampPhysics";
 import { SoundManager } from "./SoundManager";
 import { EnvironmentManager } from "./environments";
 import { getSkinById } from "./skins";
@@ -47,6 +47,7 @@ import { TrickBoost } from "./multiplayer/TrickBoost";
 import { Camera, MIN_CAMERA_ZOOM, getViewBounds, zoomTargetFor } from "./Camera";
 import { BIG_AIR_ZOOM, BigAirTrigger } from "./BigAirTrigger";
 import type { ViewBounds } from "./Camera";
+import { ApproachHintTrigger } from "./ApproachHintTrigger";
 import { drawHeightMarker } from "./rendering/HeightMarker";
 import { computeBackingSize, quantizeRenderScale, setRenderScale } from "./rendering/resolution";
 import { computeBaseTransform, computeWorldView, PILLARBOX_COLOR } from "./rendering/worldView";
@@ -174,6 +175,8 @@ export class Engine {
   private multiplayer: MultiplayerAdapter | null = null;
   /** Zooms out for big air so the rider never leaves the screen. Render-only. */
   private camera = new Camera();
+  /** Once-per-run gate for the `obstacleApproaching` onboarding hint. */
+  private approachHints = new ApproachHintTrigger();
   /** Once-per-jump gate for the `bigAir` event. */
   private bigAir = new BigAirTrigger();
   /** Multiplayer only: landed tricks push the rider forward so the leader stands out from the ghosts. */
@@ -366,6 +369,7 @@ export class Engine {
     this.runStats = createRunStats(biome, mode);
     this.boost?.reset();
     this.camera.reset();
+    this.approachHints.reset();
     this.bigAir.reset();
     this.player = createPlayer(this.groundY, this.canvasW);
     this.scenery.reset(this.envManager.getCurrentEnvironment(), this.canvasW, this.canvasH, this.groundY);
@@ -389,6 +393,7 @@ export class Engine {
       jumpPlayer(this.player);
       if (this.player.jumpCount > prevCount) {
         this.sound.playJump(prevCount === 1);
+        if (prevCount === 0 && isRampLaunch(true, this.player)) this.sound.playRampLaunch();
       }
       // Jumping off the top ends the grind right away rather than on the next frame
       if (this.scoring.grinding && !this.player.ridingObstacle) this.scoring.endGrind();
@@ -399,22 +404,22 @@ export class Engine {
 
   backflip(): void {
     if (this.state !== GameState.RUNNING) return;
-    startBackflip(this.player);
+    if (startBackflip(this.player)) this.sound.playTrickSwoosh();
   }
 
   frontflip(): void {
     if (this.state !== GameState.RUNNING) return;
-    startFrontflip(this.player);
+    if (startFrontflip(this.player)) this.sound.playTrickSwoosh();
   }
 
   superman(): void {
     if (this.state !== GameState.RUNNING) return;
-    startSuperman(this.player);
+    if (startSuperman(this.player)) this.sound.playTrickSwoosh();
   }
 
   noHander(): void {
     if (this.state !== GameState.RUNNING) return;
-    startNoHander(this.player);
+    if (startNoHander(this.player)) this.sound.playTrickSwoosh();
   }
 
   /**
@@ -491,6 +496,7 @@ export class Engine {
       const hadPose = this.player.activeTrick !== TrickType.NONE;
       this.landingSurfaceY = Math.min(this.groundY, this.player.y + this.player.height);
       if (processTrickLanding(trickCtx, hadFlip, hadPose, prevBackflipAngle, prevFlipDirection, FULL_FLIP, FLIP_TOLERANCE, SKETCHY_TOLERANCE)) return;
+      this.sound.playLandThump();
     }
 
     if (this.bigAir.update(zoomTargetFor(this.player.y, this.groundY) <= BIG_AIR_ZOOM, this.player.isOnGround)) {
@@ -503,10 +509,13 @@ export class Engine {
     updateFloatingTexts(this.floatingTexts, dt);
 
     this.updateObstacles(dt, widestView);
+    this.emitApproachHints();
 
     // Ramp interaction (before collision checks)
+    const onSurface = this.player.isOnGround || this.player.ridingObstacle !== null;
     processRampInteractions(this.player, this.obstacles, this.groundY, dt);
     processRidingState(this.player);
+    if (isRampLaunch(onSurface, this.player)) this.sound.playRampLaunch();
     this.scoring.updateGrind(dtMs, dt);
 
     // Collision detection
@@ -526,6 +535,7 @@ export class Engine {
           const landPose = this.player.activeTrick !== TrickType.NONE;
           this.landingSurfaceY = obs.y;
           if (processTrickLanding(trickCtx, landFlip, landPose, this.player.backflipAngle, this.player.flipDirection, FULL_FLIP, FLIP_TOLERANCE, SKETCHY_TOLERANCE)) return;
+          this.sound.playLandThump();
           this.player.ridingObstacle = obs;
           this.player.y = obs.y - this.player.height;
           this.player.velocityY = 0;
@@ -592,6 +602,17 @@ export class Engine {
     this.score += points;
     this.distance = this.score * SCORE_PER_PX;
     this.callbacks.onScoreUpdate(this.score);
+  }
+
+  /** Tells the UI when the first ramp / rideable of the run is close, for the one-time hints. */
+  private emitApproachHints(): void {
+    // Nobody shows the hints in multiplayer or on the debug course; once both fired there is nothing left to find
+    if (this.multiplayer || this.debugCourse.active || this.approachHints.done) return;
+    const riderFront = this.player.x + this.player.width;
+    for (const obs of this.obstacles) {
+      const kind = obs.ramp ? "ramp" : obs.rideable ? "rideable" : null;
+      if (kind && this.approachHints.update(kind, obs.x - riderFront)) this.emit({ type: "obstacleApproaching", kind });
+    }
   }
 
   /** Moves obstacles, culls the ones left behind and spawns the next one when its gap is covered. */

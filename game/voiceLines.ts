@@ -108,6 +108,7 @@ export function voiceCueFor(event: GameEvent): VoiceCue | null {
     case "bigAir":
       return { event: "bigAir" };
     case "comboChanged":
+    case "obstacleApproaching":
       return null;
   }
 }

@@ -101,3 +101,16 @@ export function processRidingState(player: PlayerState): void {
     player.y = obs.y - player.height;
   }
 }
+
+/**
+ * Whether the rider has just been launched off a ramp, so the launch whoosh should play.
+ * `rampBoost` alone is not enough: it is only cleared on a ground landing, so it stays set
+ * after landing on a roof; the surface angle is non-zero while on a ramp and has eased back
+ * to 0 by the time a roof is reached from a ramp jump, which tells the two apart.
+ * @param wasOnSurface - The rider stood on the road or rode an obstacle before this step.
+ * @param player - The rider after the step (jump or physics update).
+ * @returns True on the frame the rider leaves a ramp into the air.
+ */
+export function isRampLaunch(wasOnSurface: boolean, player: PlayerState): boolean {
+  return wasOnSurface && !player.isOnGround && player.ridingObstacle === null && player.rampBoost !== null && player.rampSurfaceAngle !== 0;
+}

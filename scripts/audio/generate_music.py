@@ -35,6 +35,7 @@ Examples:
     generate_music.py --check                       # validate the table, send nothing
     generate_music.py --dry-run tokyo_a             # show the request, send nothing
     with_keys.sh python3 scripts/audio/generate_music.py tokyo_a tokyo_b
+    with_keys.sh python3 scripts/audio/generate_music.py suburban_a --takes 3 --yes
     generate_music.py --install tokyo_a 1           # take 1 becomes public/music-tokyo.mp3
 """
 from __future__ import annotations
@@ -60,6 +61,12 @@ MIN_SECONDS, MAX_SECONDS = 3, 600  # the API's music_length_ms range, in seconds
 MIN_AUDIO_BYTES = 4096
 TRACK_ID = re.compile(r"^[a-z][a-z0-9_]*$")
 FATAL_STATUSES = {401, 402, 403}  # bad key or quota: no later request can succeed
+RATE_LIMIT_STATUS = 429  # retried with bounded backoff: a rejected request is not billed
+SERVER_ERROR_STATUSES = {500, 502, 503, 504}  # retried once at most: a retry may be billed twice
+MAX_ATTEMPTS = 5
+MAX_SERVER_RETRIES = 1
+MAX_WAIT = 120.0  # seconds; caps a server's Retry-After
+CONFIRM_ABOVE_REQUESTS = 2  # runs with more paid requests than this need --yes
 
 # Each biome lasts 60 s (BIOME_DURATION_MS in game/environments/EnvironmentManager.ts) and a biome
 # change restarts the incoming track from 0:00 (MusicPlayer.crossfadeTo); music also stops on a
@@ -166,6 +173,14 @@ class FatalApiError(RuntimeError):
     """An API error no further request can get past (bad key, no quota): stops the whole run."""
 
 
+class PreSendError(RuntimeError):
+    """A failure while connecting (DNS, refused, TLS, connect timeout): the request never left, nothing was billed."""
+
+
+class PostSendError(RuntimeError):
+    """A failure after the request was sent (timeout, reset, short read): the server may have billed it."""
+
+
 def target_path(track: str) -> Path:
     """Returns the game file under `public/` that `track` installs to."""
     return PUBLIC_DIR / str(TRACKS[track]["target"])
@@ -242,10 +257,36 @@ def next_take_number(folder: Path) -> int:
     return max(numbers, default=0) + 1
 
 
+def post_once(body: str, api_key: str):  # type: ignore[no-untyped-def]
+    """Send one request. Returns (status, body bytes, Retry-After header).
+
+    Connecting (including TLS) and sending are separated so the caller knows whether the server
+    could have started paid work: PreSendError before, PostSendError after.
+    """
+    conn = http.client.HTTPSConnection("api.elevenlabs.io", timeout=600)
+    try:
+        try:
+            conn.connect()
+        except OSError as error:
+            raise PreSendError(str(error)) from None
+        try:
+            conn.request("POST", f"/v1/music?output_format={OUTPUT_FORMAT}", body,
+                         {"xi-api-key": api_key, "Content-Type": "application/json"})
+            resp = conn.getresponse()
+            data = resp.read()
+            return resp.status, data, resp.getheader("Retry-After", "") or ""
+        except (OSError, http.client.HTTPException) as error:
+            raise PostSendError(str(error) or type(error).__name__) from None
+    finally:
+        conn.close()
+
+
 def generate(track: str, api_key: str, model: str) -> Path:
     """Asks the Music API for one take of `track` and saves it as the next take number.
 
-    Also writes a `take_NN.json` sidecar with what the take was made from.
+    Also writes a `take_NN.json` sidecar with what the take was made from. Rate limits (429) and
+    errors before the request was sent are retried with bounded backoff. A 5xx, or a failure after
+    the request was sent, is retried once at most and says so, since a retry may be billed twice.
 
     @param track  A key of TRACKS.
     @param api_key  The ElevenLabs key, from the environment.
@@ -253,21 +294,41 @@ def generate(track: str, api_key: str, model: str) -> Path:
     @raises FatalApiError  On 401/402/403, which no retry can fix.
     """
     request = request_body(track, model)
-    conn = http.client.HTTPSConnection("api.elevenlabs.io", timeout=600)
-    try:
-        conn.request(
-            "POST", f"/v1/music?output_format={OUTPUT_FORMAT}", json.dumps(request),
-            {"xi-api-key": api_key, "Content-Type": "application/json"},
-        )
-        resp = conn.getresponse()
-        data = resp.read()
-    except (OSError, http.client.HTTPException) as error:
-        raise RuntimeError(f"{track}: network error: {error}") from None
-    finally:
-        conn.close()
-    if resp.status != 200:
-        message = f"{track}: HTTP {resp.status}: {data[:400].decode(errors='replace')}"
-        raise (FatalApiError if resp.status in FATAL_STATUSES else RuntimeError)(message)
+    body = json.dumps(request)
+    attempt, unsafe_retries = 0, 0
+    while True:
+        attempt += 1
+        note = ""
+        try:
+            status, data, retry_after = post_once(body, api_key)
+        except PreSendError as error:
+            if attempt >= MAX_ATTEMPTS:
+                raise RuntimeError(f"{track}: network error: {error}") from None
+            wait = 2.0 ** attempt
+        except PostSendError as error:
+            if unsafe_retries >= MAX_SERVER_RETRIES:
+                raise RuntimeError(f"{track}: network error after the request was sent (it may have been billed): "
+                                   f"{error}") from None
+            unsafe_retries += 1
+            wait = 2.0 ** attempt
+            note = " (the request may have reached the server: a retry may be billed twice)"
+        else:
+            if status == 200:
+                break
+            message = f"{track}: HTTP {status}: {data[:400].decode(errors='replace')}"
+            if status in FATAL_STATUSES:
+                raise FatalApiError(message)
+            if status == RATE_LIMIT_STATUS and attempt < MAX_ATTEMPTS:
+                wait = float(retry_after) if retry_after.isdigit() else 2.0 ** attempt
+            elif status in SERVER_ERROR_STATUSES and unsafe_retries < MAX_SERVER_RETRIES:
+                unsafe_retries += 1
+                wait = 2.0 ** attempt
+                note = " (a retry after a server error may be billed twice)"
+            else:
+                raise RuntimeError(message)
+        wait = min(wait, MAX_WAIT)
+        print(f"  retrying in {wait:.0f}s (attempt {attempt + 1}){note}", file=sys.stderr)
+        time.sleep(wait)
     if not looks_like_audio(data):
         raise RuntimeError(f"{track}: the API reply is not an MP3 ({len(data)} bytes)")
     folder = TAKES_DIR / track
@@ -297,23 +358,31 @@ def ffmpeg_arguments(ffmpeg: str, source: Path, dest: Path, measured: Optional[D
             "-ar", "44100", "-ac", "2", "-c:a", "libmp3lame", "-b:a", "128k", "-f", "mp3", str(dest)]
 
 
-def normalise(ffmpeg: str, source: Path, dest: Path) -> None:
+def normalise(ffmpeg: str, source: Path, dest: Path) -> Optional[str]:
     """Level-match `source` into `dest` with two-pass loudnorm (-14 LUFS, -1.5 dBTP).
 
+    @returns a one-line note when loudnorm fell back from linear to dynamic mode (still level-matched,
+             but less exact), otherwise None.
     Raises RuntimeError when ffmpeg fails or reports no usable measurement; `dest` is then not left behind.
     """
     try:
-        first = subprocess.run(ffmpeg_arguments(ffmpeg, source, dest, None), capture_output=True, text=True, timeout=600)
-        blocks = re.findall(r"\{[^{}]*\}", first.stderr)
+        first = subprocess.run(ffmpeg_arguments(ffmpeg, source, dest, None), capture_output=True, timeout=600)
+        first_err = first.stderr.decode(errors="replace")
+        blocks = re.findall(r"\{[^{}]*\}", first_err)
         if first.returncode != 0 or not blocks:
-            raise RuntimeError(f"ffmpeg analysis failed: {first.stderr.strip()[-300:]}")
+            raise RuntimeError(f"ffmpeg analysis failed: {first_err.strip()[-300:]}")
         measured = json.loads(blocks[-1])
         for key in ("input_i", "input_tp", "input_lra", "input_thresh", "target_offset"):
             if key not in measured or "inf" in str(measured[key]) or "nan" in str(measured[key]).lower():
                 raise RuntimeError("ffmpeg could not measure the loudness (silent or damaged take?)")
-        second = subprocess.run(ffmpeg_arguments(ffmpeg, source, dest, measured), capture_output=True, text=True, timeout=600)
+        second = subprocess.run(ffmpeg_arguments(ffmpeg, source, dest, measured), capture_output=True, timeout=600)
+        second_err = second.stderr.decode(errors="replace")
         if second.returncode != 0 or not dest.is_file() or dest.stat().st_size == 0:
-            raise RuntimeError(f"ffmpeg encoding failed: {second.stderr.strip()[-300:]}")
+            raise RuntimeError(f"ffmpeg encoding failed: {second_err.strip()[-300:]}")
+        kind = re.search(r"Normalization Type:\s*(\w+)", second_err)
+        if kind and kind.group(1).lower() == "dynamic":
+            return "loudnorm fell back from linear to dynamic mode for this take; the level is matched but less exactly"
+        return None
     except (OSError, subprocess.TimeoutExpired, ValueError) as error:
         dest.unlink(missing_ok=True)
         raise RuntimeError(f"ffmpeg failed: {error}") from None
@@ -345,16 +414,21 @@ def install(track: str, take: str, allow_stale: bool) -> None:
     problems: List[str] = []
     if meta_path.is_file():
         try:
-            meta = json.loads(meta_path.read_text())
-        except ValueError:
-            meta = {}
-        print(f"{src.name} was made {meta.get('created', '?')} with model {meta.get('model', '?')}, "
-              f"{meta.get('format', '?')}, {int(meta.get('length_ms', 0)) // 1000} s")
-        print(f"  prompt: {meta.get('prompt', '?')}")
-        if meta.get("prompt") != full_prompt(track):
-            problems.append("its prompt differs from the current prompt in the table")
-        if meta.get("length_ms") != int(TRACKS[track]["seconds"]) * 1000:  # type: ignore[call-overload]
-            problems.append("its length differs from the current length")
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            meta = None
+        if not isinstance(meta, dict):
+            problems.append(f"its sidecar {meta_path.name} is unreadable or malformed, so what it was made from is unknown")
+        else:
+            length = meta.get("length_ms")
+            seconds = f"{length // 1000} s" if isinstance(length, int) and not isinstance(length, bool) else "? s"
+            print(f"{src.name} was made {meta.get('created', '?')} with model {meta.get('model', '?')}, "
+                  f"{meta.get('format', '?')}, {seconds}")
+            print(f"  prompt: {meta.get('prompt', '?')}")
+            if meta.get("prompt") != full_prompt(track):
+                problems.append("its prompt differs from the current prompt in the table")
+            if length != int(TRACKS[track]["seconds"]) * 1000:  # type: ignore[call-overload]
+                problems.append("its length differs from the current length")
     else:
         problems.append("it has no sidecar, so what it was made from is unknown")
     if problems and not allow_stale:
@@ -362,10 +436,11 @@ def install(track: str, take: str, allow_stale: bool) -> None:
                  "Generate a new take, or pass --allow-stale to install it anyway.")
     dest = target_path(track)
     tmp = dest.with_name(dest.name + ".tmp")
+    note: Optional[str] = None
+    ffmpeg = shutil.which("ffmpeg")
     try:
-        ffmpeg = shutil.which("ffmpeg")
         if ffmpeg:
-            normalise(ffmpeg, src, tmp)
+            note = normalise(ffmpeg, src, tmp)
             how = f"normalised to {TARGET_LUFS:g} LUFS, {TRUE_PEAK_DB:g} dBTP, 128 kbps stereo 44.1 kHz"
         else:
             shutil.copyfile(src, tmp)
@@ -374,7 +449,12 @@ def install(track: str, take: str, allow_stale: bool) -> None:
     except (RuntimeError, OSError) as error:
         tmp.unlink(missing_ok=True)
         sys.exit(f"install failed, {dest.relative_to(REPO)} is unchanged: {error}")
+    except BaseException:
+        tmp.unlink(missing_ok=True)  # Ctrl-C during normalisation: leave no half-written file
+        raise
     print(f"{src.name} of {track} -> {dest.relative_to(REPO)} ({how})")
+    if note:
+        print(f"note: {note}")
     if not ffmpeg:
         print("WARNING: ffmpeg not found, so this track is NOT level-matched with the others (the game plays "
               "every track at one gain). Run `brew install ffmpeg` and install the take again.", file=sys.stderr)
@@ -389,11 +469,17 @@ def main() -> None:
     ap.add_argument("--list", action="store_true", help="print the candidates, targets and prompts")
     ap.add_argument("--check", action="store_true", help="validate the table and stop; sends nothing")
     ap.add_argument("--dry-run", action="store_true", help="print the requests that would be sent, send nothing")
+    ap.add_argument("--takes", type=int, default=1, help="takes to make of each named candidate (default 1)")
+    ap.add_argument("--yes", action="store_true",
+                    help=f"confirm a run of more than {CONFIRM_ABOVE_REQUESTS} paid requests")
     ap.add_argument("--model", default=None, help=f"music model id (default {DEFAULT_MODEL})")
     ap.add_argument("--install", nargs=2, metavar=("TRACK", "TAKE"), help="level-match a take and write it to the game file")
     ap.add_argument("--allow-stale", action="store_true", help="with --install: accept a take made from another prompt or length")
     args = ap.parse_args()
-    if args.install and (args.tracks or args.dry_run or args.model or args.check or args.list):
+    if args.takes < 1:
+        ap.error("--takes must be 1 or more")
+    if args.install and (args.tracks or args.dry_run or args.model or args.check or args.list
+                         or args.yes or args.takes != 1):
         ap.error("--install takes only a track and a take (and --allow-stale)")
     if args.allow_stale and not args.install:
         ap.error("--allow-stale only applies to --install")
@@ -417,25 +503,35 @@ def main() -> None:
     unknown = [t for t in args.tracks if t not in TRACKS]
     if unknown or not args.tracks:
         sys.exit(f"{'unknown: ' + ', '.join(unknown) + '; ' if unknown else ''}name one or more of: {', '.join(TRACKS)}")
+    duplicates = sorted({t for t in args.tracks if args.tracks.count(t) > 1})
+    if duplicates:
+        sys.exit(f"{', '.join(duplicates)} named more than once; use --takes N to make several takes of one candidate")
+    requests = len(args.tracks) * args.takes
+    seconds = sum(int(TRACKS[t]["seconds"]) for t in args.tracks) * args.takes  # type: ignore[call-overload]
+    print(f"{requests} paid request(s), {seconds} s of music in total "
+          "(no credit estimate: music pricing is not known to this script)")
     if args.dry_run:
         for track in args.tracks:
-            print(f"{track}: POST /v1/music?output_format={OUTPUT_FORMAT}")
+            print(f"{track}: {args.takes}x POST /v1/music?output_format={OUTPUT_FORMAT}")
             print(json.dumps(request_body(track, model), indent=2))
-        print("(no cost estimate: music credit pricing is not known to this script)")
         return
+    if requests > CONFIRM_ABOVE_REQUESTS and not args.yes:
+        sys.exit(f"{requests} paid requests is more than {CONFIRM_ABOVE_REQUESTS}; check with --dry-run, "
+                 "then add --yes to go ahead (or name fewer candidates / take fewer takes)")
     key = os.environ.get("ELEVENLABS_API_KEY")
     if not key:
         sys.exit("ELEVENLABS_API_KEY is not set: run through scripts/with_keys.sh")
     failed = 0
     for track in args.tracks:
-        print(f"{track}: generating ...", flush=True)
-        try:
-            print(f"  -> {generate(track, key, model).relative_to(REPO)}", flush=True)
-        except FatalApiError as error:
-            sys.exit(f"stopping the run, no later request could succeed: {error}")
-        except RuntimeError as error:
-            failed += 1
-            print(f"  failed: {error}", file=sys.stderr)
+        for number in range(1, args.takes + 1):
+            print(f"{track}: generating take {number} of {args.takes} ...", flush=True)
+            try:
+                print(f"  -> {generate(track, key, model).relative_to(REPO)}", flush=True)
+            except FatalApiError as error:
+                sys.exit(f"stopping the run, no later request could succeed: {error}")
+            except RuntimeError as error:
+                failed += 1
+                print(f"  failed: {error}", file=sys.stderr)
     sys.exit(1 if failed else 0)
 
 

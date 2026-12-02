@@ -10,11 +10,11 @@ Companion to [mobile-launch-plan.md](mobile-launch-plan.md). That file says *wha
 | 1.2 HiDPI canvas | Merged: #96 |
 | 1.3 Virtual viewport | Merged: #100 |
 | 1.4 Audio generation tools | Merged: #99 |
-| 1.5 Generated music | Open: #106. Scope changed (decision 1): new Austria and Tokyo tracks; Suburban and Dubai kept; all four level-matched. |
-| 1.6 Voice clips | First part open: #103 (crash, big trick, big air; voice `cool_older_kid`). The other 14 sets are not generated yet. |
+| 1.5 Generated music | Merged: #106. Scope changed (decision 1): new Austria and Tokyo tracks; Suburban and Dubai kept; all four balanced to −14.4 LUFS over the first 60 s. |
+| 1.6 Voice clips | First part merged: #103 (crash, big trick, big air; voice `cool_older_kid`). The other 14 sets are not generated yet. |
 | 1.7 iOS music routing | Merged: #101 |
 | 1.8 App icons | Merged: #98 |
-| 1.9 Big-air voice line (added) | Open: #104 |
+| 1.9 Big-air voice line (added) | Merged: #104 |
 | Dependency security upgrade (added) | Merged: #95 |
 | 2.1 Compact D-pad (built early) | Merged: #102 |
 | Phase 1 gate (device build) | Not done |
@@ -202,8 +202,7 @@ Written 2026-12-02 so that Phase 2 can be picked up in a fresh session without t
 
 ### Where things are
 
-- **`dev` contains** every Phase 1 code PR (1.1–1.4, 1.7, 1.8), the dependency upgrade and 2.1. Start every new branch from a freshly fetched `origin/dev`: agent worktrees can start on an older commit.
-- **Open PRs:** #103 (voice clips), #104 (big-air line) and #106 (music). They are independent and can merge in any order; the big-air line is only audible with both #103 and #104.
+- **`dev` contains** every Phase 1 PR (1.1–1.5, 1.6 first batch, 1.7–1.9), the dependency upgrade and 2.1. Start every new branch from a freshly fetched `origin/dev`: agent worktrees can start on an older commit.
 - **Audio still to do:** the remaining 14 voice sets (1.6), which are asset-only and do not block Phase 2 code. The music credit text for PR 4.2 is ready in `docs/music-credits.md`.
 - **Not done:** the Phase 1 device build. Nothing merged so far has been run on a real iPhone or Android phone, and nothing has been judged by ear in the game. If the device build turns up engine problems, fix those before 2.3 and 2.5, which build on the same files.
 

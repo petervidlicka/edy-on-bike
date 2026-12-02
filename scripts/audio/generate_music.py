@@ -4,16 +4,23 @@ chosen takes into `public/`.
 
 Each entry in `TRACKS` is one candidate: a prompt, a length, and the game file it installs to
 (`public/music.mp3` for the default suburban track, `public/music-<biome>.mp3` for the others).
-Several candidates exist per biome so different directions can be compared by ear. Generating
-writes `scripts/audio_sources/elevenlabs_music/<track>/take_NN.mp3` (git-ignored), never the
-game's file, so the owner can listen and pick first. `--install <track> <take>` copies that take
-to its target. The game's `MusicPlayer` loops a track and crossfades between biomes, so takes
-need no seamless loop point.
+Generating writes `scripts/audio_sources/elevenlabs_music/<track>/take_NN.mp3` (git-ignored) plus a
+`take_NN.json` sidecar recording what the take was made from (prompt, model, format, length),
+never the game's file, so the owner can listen and pick first. `--install <track> <take>` shows the
+sidecar, refuses a take made from a different prompt or length than the current table (`--allow-stale`
+overrides), level-matches it with ffmpeg and writes it to the target.
 
-Prompt rule: describe style, instruments, tempo and mood only. Never name an artist, band, song,
-film, game or any other existing work, and never write "in the style of X". The point of
-generating music is clean rights; `--check` rejects a few obvious offenders but cannot catch
-them all, so read prompts before spending credits.
+The prompts were supplied by the owner, from an analysis of the existing tracks' style (genre,
+tempo, key, mood, instrumentation). They describe a style; the model invents the melody. Prompt
+rule: describe style, instruments, tempo and mood only. Never name an artist, band, song, film, game
+or any other existing work, never write "in the style of X", and never ask for a copy of a specific
+melody or recording. `--check` rejects a few obvious offenders but cannot catch them all, so read
+prompts before spending credits.
+
+Loudness: the game plays every track at one fixed gain, so installed tracks must have the same
+loudness. With ffmpeg, `--install` normalises to -14 LUFS integrated with a -1.5 dBTP true-peak
+ceiling (two-pass loudnorm) and encodes 128 kbps stereo 44.1 kHz MP3. Without ffmpeg the take is
+copied as-is and a warning says the track is not level-matched.
 
 Uses only the Python standard library. The API key comes from the ELEVENLABS_API_KEY environment
 variable (run through `scripts/with_keys.sh`) and is never written to disk.
@@ -38,9 +45,11 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
+import time
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 REPO = Path(__file__).resolve().parents[2]
 PUBLIC_DIR = REPO / "public"
@@ -48,87 +57,113 @@ TAKES_DIR = REPO / "scripts" / "audio_sources" / "elevenlabs_music"
 OUTPUT_FORMAT = "mp3_44100_128"
 DEFAULT_MODEL = "music_v1"
 MIN_SECONDS, MAX_SECONDS = 3, 600  # the API's music_length_ms range, in seconds
+MIN_AUDIO_BYTES = 4096
 TRACK_ID = re.compile(r"^[a-z][a-z0-9_]*$")
+FATAL_STATUSES = {401, 402, 403}  # bad key or quota: no later request can succeed
 
-# Shared by every prompt: what the music is for and what it must avoid. Loop-friendliness matters
-# because tracks run for minutes under gameplay and crossfade into the next biome's track.
-STYLE = (
-    "Instrumental only, no vocals. Looping background music for a cheerful, cartoonish, "
-    "family-friendly endless bike game. Upbeat and playful. Consistent energy from start to "
-    "finish: no long intro, no big drop, no breakdown, no fade-out ending, so it loops and "
-    "crossfades cleanly."
+# Each biome lasts 60 s (BIOME_DURATION_MS in game/environments/EnvironmentManager.ts) and a biome
+# change restarts the incoming track from 0:00 (MusicPlayer.crossfadeTo); music also stops on a
+# crash. So a track never plays much past a minute: 90 s leaves room for the arc and a looping
+# safety margin without paying for, or shipping, 150 s nobody hears.
+LENGTH_SECONDS = 90
+
+# Loudness target for installed tracks (the game plays all tracks at one fixed gain).
+TARGET_LUFS = -14.0
+TRUE_PEAK_DB = -1.5
+LOUDNESS_RANGE = 11.0
+
+# The owner's prompts already ask for "purely instrumental", "loopable" and "no vocals" and describe
+# their own arc, so the shared suffix adds only a guard against spoken words and nothing that could
+# conflict. `force_instrumental` is also set in the request.
+STYLE = "Instrumental only, no vocals, no spoken words."
+
+# Optional additions the owner suggested, appended to a biome's base prompt for its "b" candidate.
+DUBAI_TWIST = "with subtle Middle Eastern Phrygian melodic turns and crisp synthesized darbuka percussion accents"
+SHARED_THREAD = "subtle modern 16-bit arcade synth lead textures and punchy electronic drums"
+
+SUBURBAN_PROMPT = (
+    "Upbeat retro arcade electro-funk and chiptune synth-pop, 108 BPM, C major, purely instrumental. "
+    "Playful, sunny, breezy daytime bike ride energy. Tight punchy electronic drums with crisp snare "
+    "and bouncy 16th-note hi-hats, rubbery slap-style synth bassline with playful slides, catchy "
+    "staccato 8-bit/16-bit square-wave and sawtooth lead melodies, warm retro synth chord stabs, and "
+    "shimmering chiptune arpeggios. Opens with a quick 2-bar chord hook and locks into the full upbeat "
+    "groove within 4 seconds, lifting into a soaring, joyful, nostalgic melodic B-section around 35 "
+    "seconds. Clean, warm, modern arcade mix, seamless loopable feel, no vocals."
+)
+DUBAI_PROMPT = (
+    "Funky chiptune electro-funk and swaggering arcade glitch-hop, 100 BPM, A mixolydian, purely "
+    "instrumental. Confident, flashy, sun-baked luxury street energy. Heavy swung electronic drums with "
+    "punchy kick, crisp claps, and playful stutter fills; growly filter-swept synth bass with pitch "
+    "bends; expressive 16-bit pulse-wave lead synth with cheeky slides and bluesy phrasing; choppy "
+    "retro synth-brass stabs and arcade blips. Enters directly into the bouncy bass and drum groove "
+    "within 3 seconds and keeps high momentum throughout with an energetic synth-brass chorus around "
+    "30 seconds. Punchy warm mix, loopable, no vocals."
+)
+AUSTRIA_PROMPT = (
+    "Driving melodic techno and crisp winter progressive electro-house, 128 BPM, C minor, purely "
+    "instrumental. Exhilarating, crisp alpine downhill speed through falling snow. Punchy "
+    "four-on-the-floor kick, crisp off-beat hi-hats, deep sidechained 16th-note rolling analog synth "
+    "bass, sparkling crystalline arpeggiated bell plucks, and big soaring detuned analog synth-brass "
+    "chord swells. Full driving beat and icy arpeggios establish within 4 seconds, surging into an "
+    "epic, sweeping melodic synth-brass chorus around 25 seconds with bright reverberant bell accents. "
+    "Clean, wide, energetic mix matched to arcade loudness, loopable, no vocals."
+)
+TOKYO_PROMPT = (
+    "High-energy neon Tokyo tech-house and arcade bass-house, 128 BPM, C# minor, purely instrumental. "
+    "Slick, kinetic, rainy midnight street-drift rush. Punchy club four-on-the-floor kick, sharp claps, "
+    "shuffling 16th-note hi-hats, deep bouncy resonant rolling sub-bassline, and a hyper-catchy "
+    "staccato metallic cowbell and synth-bell melody with subtle Japanese pentatonic plucks and glossy "
+    "neon synth stabs. Drops into the driving bassline and bell hook within 4 seconds, building with "
+    "tight filter sweeps into an explosive high-energy peak around 30 seconds. Modern club-polished "
+    "mix, crisp highs, tight sub-bass, loopable, no vocals."
 )
 
-# Per biome: the game file it installs to, a shared "reference style" (the place to describe what
-# the current track sounds like, so both candidates aim at the same genre, tempo, mood and
-# instrumentation) and two candidate prompts. Style, instruments, tempo and mood only; no names of
-# existing works or artists, and no request to copy a specific melody or recording.
-# REFERENCE_STYLE is empty until the owner describes the current tracks; when filled it is added
-# to every candidate of that biome, between the candidate prompt and the shared STYLE.
+# Per biome: the game file it installs to and its candidates ("a" is the owner's prompt as written;
+# "b" appends one of the owner's optional additions). Suburbs has one candidate: take several of it.
 BIOMES: Dict[str, Dict[str, object]] = {
-    # Suburban: grey-blue morning sky, quiet streets, the default track.
     "suburban": {
         "target": "music.mp3",
-        "reference_style": "",
-        "candidates": {
-            "a": "Sunny feel-good indie pop: bouncy acoustic guitar, handclaps, friendly bass, "
-            "glockenspiel hooks, light drums. About 120 BPM, G major.",
-            "b": "Playful retro chiptune-meets-funk: bright square-wave lead, bubbly synth bass, "
-            "snappy drums, small arpeggio runs. About 128 BPM, C major.",
-        },
+        "candidates": {"a": SUBURBAN_PROMPT},
     },
-    # Dubai: glass towers, palms, desert heat, blue sky.
     "dubai": {
         "target": "music-dubai.mp3",
-        "reference_style": "",
         "candidates": {
-            "a": "Sunny Arabian-flavoured dance pop: oud and darbuka percussion, four-on-the-floor "
-            "kick, shimmering synth plucks, bright flute-like lead. About 118 BPM, D harmonic minor.",
-            "b": "Modern luxury tropical house: warm marimba and steel-drum melody, rolling bass, "
-            "finger snaps, hand percussion, airy pads. About 112 BPM, A minor.",
+            "a": DUBAI_PROMPT,
+            "b": f"{DUBAI_PROMPT} Overall, {DUBAI_TWIST}.",
         },
     },
-    # Snowy Austria: alpine range, snow, timber chalets.
     "austria": {
         "target": "music-austria.mp3",
-        "reference_style": "",
         "candidates": {
-            "a": "Cosy alpine folk polka: accordion and clarinet, tuba oom-pah bass, light snare, "
-            "sleigh bells, zither sparkles. About 126 BPM, C major.",
-            "b": "Modern mountain folk-pop: stomping kick and claps, banjo and acoustic guitar, "
-            "whistled melody, accordion fills, driving upright bass. About 122 BPM, E major.",
+            "a": AUSTRIA_PROMPT,
+            "b": f"{AUSTRIA_PROMPT} Include {SHARED_THREAD}.",
         },
     },
-    # Night Tokyo: rainy neon street, indigo sky, warm windows.
     "tokyo": {
         "target": "music-tokyo.mp3",
-        "reference_style": "",
         "candidates": {
-            "a": "Neon-lit night-city synth-pop: glittering arpeggiated synths, punchy electronic "
-            "drums, funky synth bass, bell and koto-like plucks. Upbeat and a little dreamy. "
-            "About 124 BPM, F-sharp minor.",
-            "b": "Playful future-funk with pentatonic flavour: shamisen and koto plucks over a tight "
-            "disco-style beat, warm electric piano, taiko accents, bubbly synth bass. "
-            "About 118 BPM, A minor.",
+            "a": TOKYO_PROMPT,
+            "b": f"{TOKYO_PROMPT} Include {SHARED_THREAD}.",
         },
     },
 }
-
-LENGTH_SECONDS = 150
 
 # Flat table of candidates the CLI works with: "<biome>_<letter>" -> target, seconds, prompt.
 TRACKS: Dict[str, Dict[str, object]] = {}
 for _biome, _spec in BIOMES.items():
     for _letter, _prompt in _spec["candidates"].items():  # type: ignore[attr-defined]
-        _ref = str(_spec["reference_style"]).strip()
         TRACKS[f"{_biome}_{_letter}"] = {
             "target": _spec["target"],
             "seconds": LENGTH_SECONDS,
-            "prompt": f"{_prompt} {_ref}".strip(),
+            "prompt": _prompt,
         }
 
 # Words that suggest a prompt names existing work ("in the style of ..."). Only a safety net.
 RISKY_PHRASES = ("in the style of", "style of ", "sounds like", "like the music from", "reminiscent of")
+
+
+class FatalApiError(RuntimeError):
+    """An API error no further request can get past (bad key, no quota): stops the whole run."""
 
 
 def target_path(track: str) -> Path:
@@ -186,18 +221,42 @@ def request_body(track: str, model: str) -> Dict[str, object]:
     }
 
 
+def looks_like_audio(data: bytes) -> bool:
+    """Whether bytes look like a real MP3: not tiny, and starting with an ID3 tag or an MP3 frame sync."""
+    if len(data) < MIN_AUDIO_BYTES:
+        return False
+    return data[:3] == b"ID3" or (data[0] == 0xFF and (data[1] & 0xE0) == 0xE0)
+
+
+def write_atomic(path: Path, data: bytes) -> None:
+    """Write via a temporary file and rename, so an interrupted run never leaves half a file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(data)
+    tmp.replace(path)
+
+
+def next_take_number(folder: Path) -> int:
+    """Highest existing take number plus one, so deleting an old take never makes a new one overwrite another."""
+    numbers = [int(f.stem[5:]) for f in folder.glob("take_*.mp3") if f.stem[5:].isdecimal()]
+    return max(numbers, default=0) + 1
+
+
 def generate(track: str, api_key: str, model: str) -> Path:
     """Asks the Music API for one take of `track` and saves it as the next take number.
+
+    Also writes a `take_NN.json` sidecar with what the take was made from.
 
     @param track  A key of TRACKS.
     @param api_key  The ElevenLabs key, from the environment.
     @returns  The saved MP3's path.
+    @raises FatalApiError  On 401/402/403, which no retry can fix.
     """
-    body = json.dumps(request_body(track, model))
+    request = request_body(track, model)
     conn = http.client.HTTPSConnection("api.elevenlabs.io", timeout=600)
     try:
         conn.request(
-            "POST", f"/v1/music?output_format={OUTPUT_FORMAT}", body,
+            "POST", f"/v1/music?output_format={OUTPUT_FORMAT}", json.dumps(request),
             {"xi-api-key": api_key, "Content-Type": "application/json"},
         )
         resp = conn.getresponse()
@@ -207,19 +266,68 @@ def generate(track: str, api_key: str, model: str) -> Path:
     finally:
         conn.close()
     if resp.status != 200:
-        raise RuntimeError(f"{track}: HTTP {resp.status}: {data[:400].decode(errors='replace')}")
-    if not data:
-        raise RuntimeError(f"{track}: the API sent no audio")
+        message = f"{track}: HTTP {resp.status}: {data[:400].decode(errors='replace')}"
+        raise (FatalApiError if resp.status in FATAL_STATUSES else RuntimeError)(message)
+    if not looks_like_audio(data):
+        raise RuntimeError(f"{track}: the API reply is not an MP3 ({len(data)} bytes)")
     folder = TAKES_DIR / track
-    folder.mkdir(parents=True, exist_ok=True)
-    n = len([f for f in folder.glob("take_*.mp3") if f.stem[5:].isdecimal()]) + 1
-    out = folder / f"take_{n:02d}.mp3"
-    out.write_bytes(data)
+    out = folder / f"take_{next_take_number(folder):02d}.mp3"
+    write_atomic(out, data)
+    sidecar = {"prompt": request["prompt"], "model": model, "format": OUTPUT_FORMAT,
+               "length_ms": request["music_length_ms"], "created": time.strftime("%Y-%m-%d %H:%M:%S")}
+    write_atomic(out.with_suffix(".json"), json.dumps(sidecar, indent=1).encode())
     return out
 
 
-def install(track: str, take: str) -> None:
-    """Copies a chosen take over the music file the game plays.
+def ffmpeg_arguments(ffmpeg: str, source: Path, dest: Path, measured: Optional[Dict[str, str]]) -> List[str]:
+    """The ffmpeg argument list for one loudnorm pass.
+
+    With `measured` None this is the measuring pass (analysis printed as JSON on stderr, no output
+    file). With measurements it is the second pass: linear normalisation to the target, encoded as
+    128 kbps stereo 44.1 kHz MP3 (loudnorm resamples internally, so `-ar` is set on the output).
+    """
+    base = f"loudnorm=I={TARGET_LUFS:g}:TP={TRUE_PEAK_DB:g}:LRA={LOUDNESS_RANGE:g}"
+    if measured is None:
+        return [ffmpeg, "-hide_banner", "-nostats", "-i", str(source),
+                "-af", f"{base}:print_format=json", "-f", "null", "-"]
+    flt = (f"{base}:measured_I={measured['input_i']}:measured_TP={measured['input_tp']}"
+           f":measured_LRA={measured['input_lra']}:measured_thresh={measured['input_thresh']}"
+           f":offset={measured['target_offset']}:linear=true:print_format=summary")
+    return [ffmpeg, "-y", "-hide_banner", "-nostats", "-i", str(source), "-af", flt,
+            "-ar", "44100", "-ac", "2", "-c:a", "libmp3lame", "-b:a", "128k", "-f", "mp3", str(dest)]
+
+
+def normalise(ffmpeg: str, source: Path, dest: Path) -> None:
+    """Level-match `source` into `dest` with two-pass loudnorm (-14 LUFS, -1.5 dBTP).
+
+    Raises RuntimeError when ffmpeg fails or reports no usable measurement; `dest` is then not left behind.
+    """
+    try:
+        first = subprocess.run(ffmpeg_arguments(ffmpeg, source, dest, None), capture_output=True, text=True, timeout=600)
+        blocks = re.findall(r"\{[^{}]*\}", first.stderr)
+        if first.returncode != 0 or not blocks:
+            raise RuntimeError(f"ffmpeg analysis failed: {first.stderr.strip()[-300:]}")
+        measured = json.loads(blocks[-1])
+        for key in ("input_i", "input_tp", "input_lra", "input_thresh", "target_offset"):
+            if key not in measured or "inf" in str(measured[key]) or "nan" in str(measured[key]).lower():
+                raise RuntimeError("ffmpeg could not measure the loudness (silent or damaged take?)")
+        second = subprocess.run(ffmpeg_arguments(ffmpeg, source, dest, measured), capture_output=True, text=True, timeout=600)
+        if second.returncode != 0 or not dest.is_file() or dest.stat().st_size == 0:
+            raise RuntimeError(f"ffmpeg encoding failed: {second.stderr.strip()[-300:]}")
+    except (OSError, subprocess.TimeoutExpired, ValueError) as error:
+        dest.unlink(missing_ok=True)
+        raise RuntimeError(f"ffmpeg failed: {error}") from None
+    except RuntimeError:
+        dest.unlink(missing_ok=True)
+        raise
+
+
+def install(track: str, take: str, allow_stale: bool) -> None:
+    """Level-matches a chosen take and writes it over the music file the game plays, all or nothing.
+
+    The sidecar written at generation is shown, and a take made from a different prompt or length
+    than the current table is refused unless `allow_stale`. The result goes to a temp file next to
+    the target and is renamed into place only when it succeeded.
 
     @param track  A key of TRACKS.
     @param take  A take number (1, 2 ...).
@@ -231,10 +339,46 @@ def install(track: str, take: str) -> None:
     src = TAKES_DIR / track / f"take_{int(take):02d}.mp3"
     if not src.exists():
         sys.exit(f"no such take: {src.relative_to(REPO)} (generate takes first, or check the number)")
+    if not looks_like_audio(src.read_bytes()):
+        sys.exit(f"{src.relative_to(REPO)} does not look like an MP3; generate it again")
+    meta_path = src.with_suffix(".json")
+    problems: List[str] = []
+    if meta_path.is_file():
+        try:
+            meta = json.loads(meta_path.read_text())
+        except ValueError:
+            meta = {}
+        print(f"{src.name} was made {meta.get('created', '?')} with model {meta.get('model', '?')}, "
+              f"{meta.get('format', '?')}, {int(meta.get('length_ms', 0)) // 1000} s")
+        print(f"  prompt: {meta.get('prompt', '?')}")
+        if meta.get("prompt") != full_prompt(track):
+            problems.append("its prompt differs from the current prompt in the table")
+        if meta.get("length_ms") != int(TRACKS[track]["seconds"]) * 1000:  # type: ignore[call-overload]
+            problems.append("its length differs from the current length")
+    else:
+        problems.append("it has no sidecar, so what it was made from is unknown")
+    if problems and not allow_stale:
+        sys.exit(f"refusing to install {src.name}: {'; '.join(problems)}. "
+                 "Generate a new take, or pass --allow-stale to install it anyway.")
     dest = target_path(track)
-    shutil.copyfile(src, dest)
-    print(f"{src.name} of {track} -> {dest.relative_to(REPO)}")
-    print("Listen in the game, then commit the file. Record the source in the release notes: "
+    tmp = dest.with_name(dest.name + ".tmp")
+    try:
+        ffmpeg = shutil.which("ffmpeg")
+        if ffmpeg:
+            normalise(ffmpeg, src, tmp)
+            how = f"normalised to {TARGET_LUFS:g} LUFS, {TRUE_PEAK_DB:g} dBTP, 128 kbps stereo 44.1 kHz"
+        else:
+            shutil.copyfile(src, tmp)
+            how = "copied as generated"
+        tmp.replace(dest)
+    except (RuntimeError, OSError) as error:
+        tmp.unlink(missing_ok=True)
+        sys.exit(f"install failed, {dest.relative_to(REPO)} is unchanged: {error}")
+    print(f"{src.name} of {track} -> {dest.relative_to(REPO)} ({how})")
+    if not ffmpeg:
+        print("WARNING: ffmpeg not found, so this track is NOT level-matched with the others (the game plays "
+              "every track at one gain). Run `brew install ffmpeg` and install the take again.", file=sys.stderr)
+    print("Listen in the game, then commit the file. Record the source in the commit message: "
           "generated with ElevenLabs Music (see scripts/audio/README.md).")
 
 
@@ -245,9 +389,15 @@ def main() -> None:
     ap.add_argument("--list", action="store_true", help="print the candidates, targets and prompts")
     ap.add_argument("--check", action="store_true", help="validate the table and stop; sends nothing")
     ap.add_argument("--dry-run", action="store_true", help="print the requests that would be sent, send nothing")
-    ap.add_argument("--model", default=DEFAULT_MODEL, help=f"music model id (default {DEFAULT_MODEL})")
-    ap.add_argument("--install", nargs=2, metavar=("TRACK", "TAKE"), help="copy a take to the game file")
+    ap.add_argument("--model", default=None, help=f"music model id (default {DEFAULT_MODEL})")
+    ap.add_argument("--install", nargs=2, metavar=("TRACK", "TAKE"), help="level-match a take and write it to the game file")
+    ap.add_argument("--allow-stale", action="store_true", help="with --install: accept a take made from another prompt or length")
     args = ap.parse_args()
+    if args.install and (args.tracks or args.dry_run or args.model or args.check or args.list):
+        ap.error("--install takes only a track and a take (and --allow-stale)")
+    if args.allow_stale and not args.install:
+        ap.error("--allow-stale only applies to --install")
+    model = args.model or DEFAULT_MODEL
 
     if args.check:
         problems = check_tracks()
@@ -259,9 +409,10 @@ def main() -> None:
     if args.list:
         for name, spec in TRACKS.items():
             print(f"{name} -> public/{spec['target']} ({spec['seconds']} s): {spec['prompt']}")
+        print(f"Shared suffix: {STYLE}")
         return
     if args.install:
-        install(args.install[0], args.install[1])
+        install(args.install[0], args.install[1], args.allow_stale)
         return
     unknown = [t for t in args.tracks if t not in TRACKS]
     if unknown or not args.tracks:
@@ -269,7 +420,8 @@ def main() -> None:
     if args.dry_run:
         for track in args.tracks:
             print(f"{track}: POST /v1/music?output_format={OUTPUT_FORMAT}")
-            print(json.dumps(request_body(track, args.model), indent=2))
+            print(json.dumps(request_body(track, model), indent=2))
+        print("(no cost estimate: music credit pricing is not known to this script)")
         return
     key = os.environ.get("ELEVENLABS_API_KEY")
     if not key:
@@ -278,7 +430,9 @@ def main() -> None:
     for track in args.tracks:
         print(f"{track}: generating ...", flush=True)
         try:
-            print(f"  -> {generate(track, key, args.model).relative_to(REPO)}", flush=True)
+            print(f"  -> {generate(track, key, model).relative_to(REPO)}", flush=True)
+        except FatalApiError as error:
+            sys.exit(f"stopping the run, no later request could succeed: {error}")
         except RuntimeError as error:
             failed += 1
             print(f"  failed: {error}", file=sys.stderr)

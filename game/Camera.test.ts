@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { Camera, cameraPivotX, getViewBounds, MIN_CAMERA_ZOOM, REFERENCE_GROUND_Y } from "./Camera";
+import { Camera, cameraPivotX, getViewBounds, MIN_CAMERA_ZOOM } from "./Camera";
+import { REFERENCE_GROUND_Y } from "./worldReference";
 
 const W = 1000;
 const H = 600;

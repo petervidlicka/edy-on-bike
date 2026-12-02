@@ -46,8 +46,8 @@ import { Camera, MIN_CAMERA_ZOOM, getViewBounds } from "./Camera";
 import type { ViewBounds } from "./Camera";
 import { drawHeightMarker } from "./rendering/HeightMarker";
 import { computeBackingSize, quantizeRenderScale, setRenderScale } from "./rendering/resolution";
-import { computeWorldView, PILLARBOX_COLOR } from "./rendering/worldView";
-import type { WorldView } from "./rendering/worldView";
+import { computeBaseTransform, computeWorldView, PILLARBOX_COLOR } from "./rendering/worldView";
+import type { BaseTransform, WorldView } from "./rendering/worldView";
 
 /** Milliseconds per 60fps frame; converts the capped `dt` into game time for the chain timers. */
 const FRAME_MS = 1000 / 60;
@@ -128,12 +128,8 @@ export class Engine {
   private cssH: number = NaN;
   /** How the window maps onto the world (scale, pillarbox bars); see worldView.ts. */
   private view: WorldView = computeWorldView(0, 0);
-  /** Per-frame base transform in device pixels: world units to backing store (x scale, y scale, x offset). */
-  private baseScaleX = 1;
-  private baseScaleY = 1;
-  private baseOffsetX = 0;
-  /** Device-pixel width of each pillarbox bar, 0 unless the window is wider than the max world aspect. */
-  private barPx = 0;
+  /** Per-frame base transform in device pixels: world units to backing store, plus pillarbox bars. */
+  private base: BaseTransform = { scaleX: 1, scaleY: 1, offsetX: 0, barPx: 0, pillarboxed: false };
   /**
    * World width and height in WORLD UNITS (not CSS px): the fixed 844 x 390 reference view,
    * grown on the axis the screen has spare. All gameplay, spawning and layout use these.
@@ -241,11 +237,7 @@ export class Engine {
     const backing = computeBackingSize(this.cssW, this.cssH, dpr);
     if (this.canvas.width !== backing.width) this.canvas.width = backing.width;
     if (this.canvas.height !== backing.height) this.canvas.height = backing.height;
-    this.baseScaleX = backing.scaleX * view.scale;
-    this.baseScaleY = backing.scaleY * view.scale;
-    // Whole device pixels so the bar edges and the clip are crisp; the bar is never more than half the store
-    this.barPx = view.offsetX > 0 ? Math.min(Math.floor(backing.width / 2), Math.round(view.offsetX * backing.scaleX)) : 0;
-    this.baseOffsetX = this.barPx;
+    this.base = computeBaseTransform(view, backing.scaleX, backing.scaleY, backing.width);
     // Module-level because sprite caches can't reach the Engine; every engine sizes to the window, so they agree.
     // Caches rasterise per world unit, so the density is device scale x world scale, quantised against resize drags.
     setRenderScale(quantizeRenderScale(backing.scale * view.scale));
@@ -564,6 +556,12 @@ export class Engine {
     }
     obstacles.length = kept;
 
+    // KNOWN multiplayer misalignment (documented, not fixed; changing it would shift the reference phone's
+    // first-obstacle timing, which is the owner's call): spawn x comes from the widest visible edge, which
+    // grows with world width. Rider-to-spawn distance is 4/3 * worldW + 60 (minus rider x rounding):
+    // about 1186 units at 844 wide, about 1308 at 936 wide. Clients with different world widths therefore
+    // meet the same obstacle ~122 units apart (~0.4 s at base speed), and a ghost drawn by x ratio looks that
+    // much early or late relative to obstacles. Before the virtual viewport this was 1400+ units desktop vs phone.
     this.distanceSinceLastObstacle += this.speed * dt;
     const gap = this.debugCourse.active ? this.debugCourse.spawnGap : this.nextObstacleGap;
     if (this.distanceSinceLastObstacle < gap) return;
@@ -697,20 +695,23 @@ export class Engine {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     const { width: devW, height: devH } = this.canvas;
     ctx.clearRect(0, 0, devW, devH);
-    const pillarboxed = this.barPx > 0;
+    const { pillarboxed, barPx } = this.base;
     if (pillarboxed) {
-      // Bars stay solid; the clip keeps scene overdraw (zoomed-out camera, shake, ghosts) out of them
+      // Whole store gets the bar colour, so even when the bars round to 0 px (window barely past
+      // the max aspect) any uncovered sub-pixel sliver is #18181b, the page colour, not transparent.
       ctx.save();
       ctx.fillStyle = PILLARBOX_COLOR;
-      ctx.fillRect(0, 0, this.barPx, devH);
-      ctx.fillRect(devW - this.barPx, 0, this.barPx, devH);
-      ctx.beginPath();
-      ctx.rect(this.barPx, 0, devW - this.barPx * 2, devH);
-      ctx.clip();
+      ctx.fillRect(0, 0, devW, devH);
+      if (barPx > 0) {
+        // The clip keeps scene overdraw (zoomed-out camera, shake, ghosts) out of the bars
+        ctx.beginPath();
+        ctx.rect(barPx, 0, devW - barPx * 2, devH);
+        ctx.clip();
+      }
     }
     // Everything below draws in world units: device scale x world scale, plus the pillarbox offset.
     // Order: this base, then crash shake, then camera zoom (each applied on top of the last).
-    ctx.setTransform(this.baseScaleX, 0, 0, this.baseScaleY, this.baseOffsetX, 0);
+    ctx.setTransform(this.base.scaleX, 0, 0, this.base.scaleY, this.base.offsetX, 0);
 
     const crashing = this.state === GameState.CRASHING;
     if (crashing) {
@@ -787,7 +788,7 @@ export class Engine {
     const p = this.player;
     return {
       t: performance.now(),
-      // World units above the road: every client shares the 390-unit-tall reference sky, so heights are directly comparable between devices
+      // Measured in world units up from the road (same unit on every device, whatever its world height), so heights compare directly between devices
       h: this.groundY - p.y,
       og: p.isOnGround,
       wr: p.wheelRotation,
@@ -800,7 +801,9 @@ export class Engine {
       at: p.activeTrick,
       tp: p.trickProgress,
       s: this.score,
-      // A ratio of this client's world width (844..936); the receiver multiplies by its own width, so a ghost lands at the same screen fraction (a few % off in world units between clients)
+      // A ratio of this client's world width (844..936); the receiver multiplies by its own width, so a ghost sits at the
+      // same screen fraction. In world units that differs by up to 11% of x (about 18 units at the home x: 0.2*844 vs 0.2*936).
+      // The bigger offset is obstacle timing: see the spawn-distance note in updateObstacles.
       x: p.x / this.canvasW,
     };
   }

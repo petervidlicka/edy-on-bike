@@ -5,16 +5,10 @@
  * the shared multiplayer course never see it — anchored on the road at the rider's
  * home x so the ground line and the rider's horizontal position stay put.
  */
-import { GROUND_RATIO, PLAYER_X_RATIO } from "./constants";
-import { REFERENCE_HEIGHT } from "./rendering/worldView";
-
-/**
- * Sky height of the reference (844 x 390) view: the road's y there. The zoom threshold is
- * derived from this rather than the actual world height, so a taller world (desktop, iPad)
- * zooms at the same rider height as the phone the jumps were tuned on. Same `floor` as the
- * Engine's groundY, so on the reference view the camera is unchanged.
- */
-export const REFERENCE_GROUND_Y = Math.floor(REFERENCE_HEIGHT * GROUND_RATIO);
+import { PLAYER_X_RATIO } from "./constants";
+// The zoom threshold uses the reference view's sky height rather than the actual world height,
+// so a taller world (desktop, iPad) zooms at the same rider height as the phone the jumps were tuned on.
+import { REFERENCE_GROUND_Y } from "./worldReference";
 
 /** Furthest zoom-out; beyond this the scene gets too small, and the height marker takes over. */
 export const MIN_CAMERA_ZOOM = 0.6;

@@ -7,18 +7,7 @@
  * the same share of the screen everywhere. Pure maths only; the Engine owns the canvas.
  */
 
-/** World width, in world units, of the reference view (iPhone 12-14 landscape). */
-export const REFERENCE_WIDTH = 844;
-
-/** World height, in world units, of the reference view. */
-export const REFERENCE_HEIGHT = 390;
-
-/**
- * Widest world we ever draw: 2.4:1 of the reference height (390 * 2.4 = 936). Past this
- * the extra width would let ultrawide players see much further ahead than everyone else,
- * so the view is centred and the leftover strips are letterboxed (pillarboxed).
- */
-export const MAX_WORLD_WIDTH = 936;
+import { MAX_WORLD_WIDTH, REFERENCE_HEIGHT, REFERENCE_WIDTH } from "../worldReference";
 
 /** Colour of the pillarbox bars; the app's page background so the bars read as empty page. */
 export const PILLARBOX_COLOR = "#18181b";
@@ -80,4 +69,40 @@ export function computeWorldView(cssW: number, cssH: number): WorldView {
   }
   const viewW = MAX_WORLD_WIDTH * scale;
   return { worldW: MAX_WORLD_WIDTH, worldH: REFERENCE_HEIGHT, scale, offsetX: (w - viewW) / 2, offsetY: 0, viewW, viewH: h };
+}
+
+/** Per-frame base transform of the scene, in backing-store (device) pixels. */
+export interface BaseTransform {
+  /** Horizontal world-unit to device-pixel scale. */
+  scaleX: number;
+  /** Vertical world-unit to device-pixel scale. */
+  scaleY: number;
+  /** Device-pixel x of world x = 0 (the left bar's width). */
+  offsetX: number;
+  /** Device-pixel width of each pillarbox bar to clip out; 0 when there is nothing to clip. */
+  barPx: number;
+  /**
+   * True when the window is wider than the max world aspect. The Engine then paints the whole
+   * backing store {@link PILLARBOX_COLOR} before the scene, even if `barPx` rounded to 0: any
+   * sub-pixel sliver the scene does not cover is then the same colour as the bars and the page
+   * background (`#18181b`), never transparent.
+   */
+  pillarboxed: boolean;
+}
+
+/**
+ * Combines the HiDPI backing scale with the world scale and snaps the pillarbox bars to whole
+ * device pixels (crisp edges and clip). Kept pure so the Engine's frame setup is testable.
+ * @param view - From {@link computeWorldView}.
+ * @param backingScaleX - Device px per CSS px, horizontally (from `computeBackingSize`).
+ * @param backingScaleY - Device px per CSS px, vertically.
+ * @param backingWidth - Backing-store width in device px; a bar is never more than half of it.
+ * @returns The scene transform and bar width.
+ * @example
+ * computeBaseTransform(computeWorldView(844, 390), 2, 2, 1688); // { scaleX: 2, scaleY: 2, offsetX: 0, barPx: 0, pillarboxed: false }
+ */
+export function computeBaseTransform(view: WorldView, backingScaleX: number, backingScaleY: number, backingWidth: number): BaseTransform {
+  const pillarboxed = view.offsetX > 0;
+  const barPx = pillarboxed ? Math.min(Math.floor(backingWidth / 2), Math.round(view.offsetX * backingScaleX)) : 0;
+  return { scaleX: backingScaleX * view.scale, scaleY: backingScaleY * view.scale, offsetX: barPx, barPx, pillarboxed };
 }

@@ -1,5 +1,88 @@
+/**
+ * Unit tests for the virtual-viewport maths: world size, scale and pillarbox rectangle per
+ * window size, and the Engine's per-frame base transform.
+ */
 import { describe, expect, it } from "vitest";
-import { computeWorldView, MAX_WORLD_WIDTH, REFERENCE_HEIGHT, REFERENCE_WIDTH } from "./worldView";
+import { MAX_WORLD_WIDTH, REFERENCE_HEIGHT, REFERENCE_WIDTH } from "../worldReference";
+import { computeBaseTransform, computeWorldView } from "./worldView";
+
+describe("computeWorldView edges and invariants", () => {
+  it("is exactly at the cap with no bars at 936 x 390", () => {
+    const v = computeWorldView(936, 390);
+    expect(v.worldW).toBe(936);
+    expect(v.offsetX).toBe(0);
+    expect(v.viewW).toBe(936);
+  });
+
+  it("starts pillarboxing just past the cap: 937 x 390 gives 0.5 px bars", () => {
+    const v = computeWorldView(937, 390);
+    expect(v.worldW).toBe(936);
+    expect(v.offsetX).toBeCloseTo(0.5, 12);
+    expect(v.viewW).toBeCloseTo(936, 12);
+  });
+
+  it("is continuous across the reference aspect", () => {
+    const a = computeWorldView(844, 390);
+    const wide = computeWorldView(844 + 1e-6, 390);
+    const narrow = computeWorldView(844 - 1e-6, 390);
+    for (const v of [wide, narrow]) {
+      expect(v.worldW).toBeCloseTo(a.worldW, 4);
+      expect(v.worldH).toBeCloseTo(a.worldH, 4);
+      expect(v.scale).toBeCloseTo(a.scale, 6);
+    }
+  });
+
+  it("holds its invariants over a sweep of sizes", () => {
+    for (let w = 100; w <= 4200; w += 137) {
+      for (let h = 100; h <= 2200; h += 89) {
+        const v = computeWorldView(w, h);
+        expect(v.scale).toBeGreaterThan(0);
+        expect(v.worldW).toBeGreaterThanOrEqual(REFERENCE_WIDTH - 1e-9);
+        expect(v.worldW).toBeLessThanOrEqual(MAX_WORLD_WIDTH + 1e-9);
+        expect(v.worldH).toBeGreaterThanOrEqual(REFERENCE_HEIGHT - 1e-9);
+        expect(v.offsetX * 2 + v.viewW).toBeCloseTo(w, 6);
+        expect(v.viewH).toBe(h);
+        // The drawn area is exactly the world at this scale
+        expect(v.worldW * v.scale).toBeCloseTo(v.viewW, 6);
+        expect(v.worldH * v.scale).toBeCloseTo(v.viewH, 6);
+      }
+    }
+  });
+});
+
+describe("computeBaseTransform", () => {
+  it("is a plain device scale with no bars on the reference view", () => {
+    expect(computeBaseTransform(computeWorldView(844, 390), 2, 2, 1688)).toEqual({ scaleX: 2, scaleY: 2, offsetX: 0, barPx: 0, pillarboxed: false });
+  });
+
+  it("multiplies device and world scale", () => {
+    const t = computeBaseTransform(computeWorldView(1920, 1080), 2, 2, 3840);
+    expect(t.scaleX).toBeCloseTo(2 * (1920 / 844), 12);
+    expect(t.barPx).toBe(0);
+  });
+
+  it("rounds the bar to whole device pixels and flags pillarboxing", () => {
+    const view = computeWorldView(3840, 1440);
+    const t = computeBaseTransform(view, 1, 1, 3840);
+    expect(t.pillarboxed).toBe(true);
+    expect(Number.isInteger(t.barPx)).toBe(true);
+    expect(t.barPx).toBe(Math.round(view.offsetX));
+    expect(t.offsetX).toBe(t.barPx);
+  });
+
+  it("keeps pillarboxed set when the bar rounds to 0 px, so the sliver is still painted", () => {
+    const view = computeWorldView(936.9, 390); // 0.45 px per side at dpr 1
+    expect(view.offsetX).toBeGreaterThan(0);
+    const t = computeBaseTransform(view, 1, 1, 937);
+    expect(t.barPx).toBe(0);
+    expect(t.pillarboxed).toBe(true);
+  });
+
+  it("never lets a bar exceed half the backing store", () => {
+    const t = computeBaseTransform({ ...computeWorldView(3840, 1440), offsetX: 5000 }, 1, 1, 100);
+    expect(t.barPx).toBe(50);
+  });
+});
 
 describe("computeWorldView", () => {
   it("is exactly the identity on the 844 x 390 reference", () => {

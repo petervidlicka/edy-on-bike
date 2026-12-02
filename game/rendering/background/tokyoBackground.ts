@@ -330,8 +330,13 @@ export function drawNeonReflections(ctx: CanvasRenderingContext2D, view: ViewBou
 /** Cached tower bodies; bounded so a long run can't grow it without limit. */
 const towerCache = new Map<string, HTMLCanvasElement>();
 
-/** Tower bodies stop gaining detail past 2x, and memory grows with the square of the scale. */
-const MAX_TOWER_SCALE = 2;
+/**
+ * Tower bodies are drawn up to 3 device px per world unit: past that their flat walls and 5-unit
+ * window grid gain nothing visible, and memory grows with the square of the scale. Worst case is
+ * 64 cached towers; the largest neon building is about 82 x 216 units, i.e. 246 x 648 px = ~0.64 MB
+ * at 3x, so at most ~41 MB in all (~18 MB at the old 2x cap); typical towers are smaller.
+ */
+const MAX_TOWER_SCALE = 3;
 const towerScale = (): number => Math.min(MAX_TOWER_SCALE, getRenderScale());
 /** Effective scales the caches currently hold (see syncTokyoCaches). */
 let cachedSignScale = 0;

@@ -4,8 +4,9 @@
  * sharp, and a base transform maps logical units onto them. This file holds the pure
  * sizing maths plus the one piece of shared state (the current render scale) that
  * offscreen sprite caches read, so they rasterise at the density the screen needs.
- * Every Engine sizes to the window, so engines that coexist (backdrop, race) all compute
- * the same scale and the shared value is consistent.
+ * Only one Engine is mounted at a time today (the multiplayer backdrop and race canvas
+ * never render together, and single-player lives on another route); even if two were,
+ * they size to the window and so would agree on the scale.
  */
 
 /** Highest device-pixel ratio we render at; beyond 3x the extra detail isn't visible. */

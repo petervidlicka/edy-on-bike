@@ -378,21 +378,18 @@ function drawTowerBody(ctx: CanvasRenderingContext2D, x: number, y: number, w: n
  */
 function getTowerBody(w: number, h: number, wall: string, roof: string, seed: number): HTMLCanvasElement | null {
   syncTokyoCaches();
-  // Rounded like cachedSprite so near-identical random sizes share one body
-  const cw = Math.round(w);
-  const ch = Math.round(h);
-  const key = `${seed}|${cw}|${ch}|${wall}|${roof}`;
+  const key = `${seed}|${w}|${h}|${wall}|${roof}`;
   const cached = towerCache.get(key);
   if (cached) return cached;
   if (typeof document === "undefined") return null;
   const canvas = document.createElement("canvas");
   const scale = towerScale();
-  canvas.width = Math.ceil(cw * scale);
-  canvas.height = Math.ceil(ch * scale);
+  canvas.width = Math.ceil(w * scale);
+  canvas.height = Math.ceil(h * scale);
   const octx = canvas.getContext("2d");
   if (!octx) return null;
   octx.scale(scale, scale);
-  drawTowerBody(octx, 0, 0, cw, ch, wall, roof, seed);
+  drawTowerBody(octx, 0, 0, w, h, wall, roof, seed);
   // Oldest first (Map keeps insertion order): towers from earlier stretches are long gone
   if (towerCache.size >= MAX_CACHED_TOWERS) towerCache.delete(towerCache.keys().next().value as string);
   towerCache.set(key, canvas);

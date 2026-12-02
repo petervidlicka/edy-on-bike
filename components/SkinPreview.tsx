@@ -43,7 +43,6 @@ export function SkinPreview({ skin, style }: { skin: SkinDefinition; style?: CSS
       // layout; callers that size one axis keep their auto/aspect-ratio behaviour on the other.
       style={{
         ...(style?.width === undefined && style?.height === undefined ? { width: SKIN_PREVIEW_W, height: SKIN_PREVIEW_H } : null),
-        imageRendering: "pixelated",
         ...style,
       }}
     />

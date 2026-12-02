@@ -6,10 +6,13 @@
  * home x so the ground line and the rider's horizontal position stay put.
  */
 import { PLAYER_X_RATIO } from "./constants";
+// The zoom threshold uses the reference view's sky height rather than the actual world height,
+// so a taller world (desktop, iPad) zooms at the same rider height as the phone the jumps were tuned on.
+import { REFERENCE_GROUND_Y } from "./worldReference";
 
 /** Furthest zoom-out; beyond this the scene gets too small, and the height marker takes over. */
 export const MIN_CAMERA_ZOOM = 0.6;
-/** Keep the rider's top edge this far below the top of the screen (fraction of groundY). */
+/** Keep the rider's top edge this far below the top of the reference view (fraction of REFERENCE_GROUND_Y). */
 const TOP_MARGIN_RATIO = 0.18;
 /** Zoom out quickly so a fast launch doesn't clip; drift back in gently. */
 const ZOOM_OUT_TAU_MS = 90;
@@ -55,13 +58,14 @@ export class Camera {
   /**
    * @param rawDt - Real milliseconds since the last frame.
    * @param focusTopY - World y of the rider's top edge, or null to ease back to 1×.
-   * @param groundY - World y of the road surface.
+   * @param groundY - World y of the road surface (the rise is measured from it; the zoom threshold is not).
    */
   update(rawDt: number, focusTopY: number | null, groundY: number): void {
     let target = 1;
     if (focusTopY !== null) {
       const rise = groundY - focusTopY;
-      const allowed = groundY * (1 - TOP_MARGIN_RATIO);
+      // Reference sky height, not this world's: equal rider height gives equal zoom on every device
+      const allowed = REFERENCE_GROUND_Y * (1 - TOP_MARGIN_RATIO);
       if (rise > allowed) target = Math.max(MIN_CAMERA_ZOOM, allowed / rise);
     }
     const tau = target < this.zoom ? ZOOM_OUT_TAU_MS : ZOOM_IN_TAU_MS;

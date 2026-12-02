@@ -77,8 +77,11 @@ export function PauseMenu({
   }, [counting]);
 
   const startResume = useCallback(() => {
+    // Inside the tap or key press, the one moment iOS lets an interrupted AudioContext resume.
+    // A gamepad press is polled rather than a gesture, so there this does nothing useful.
+    engineRef.current?.unlockAudio();
     setCountdown((c) => c ?? COUNTDOWN_START);
-  }, []);
+  }, [engineRef]);
 
   const handleRestart = useCallback(() => {
     const engine = engineRef.current;
@@ -94,6 +97,7 @@ export function PauseMenu({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isTyping(e.target)) return;
+      engineRef.current?.unlockAudio();
       if (e.code === "Space") {
         // Capture phase + stop: the same press must not also reach the jump handler.
         e.preventDefault();
@@ -107,7 +111,7 @@ export function PauseMenu({
     };
     window.addEventListener("keydown", onKey, { capture: true });
     return () => window.removeEventListener("keydown", onKey, { capture: true });
-  }, [startResume]);
+  }, [startResume, engineRef]);
 
   // Same split as the keys: A resumes, Menu toggles. Claimed so the engine doesn't also jump or re-pause.
   useGamepadPress(

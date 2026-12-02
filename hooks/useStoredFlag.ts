@@ -8,7 +8,8 @@ import { useCallback, useSyncExternalStore } from "react";
 /** Subscribers per key, so toggling music doesn't wake the sound and vibration readers. */
 const listenersByKey = new Map<string, Set<() => void>>();
 
-function notify(key: string): void {
+/** Wakes every subscriber of `key`. Shared with `useStoredChoice` so both kinds of setting sync the same way. */
+export function notify(key: string): void {
   listenersByKey.get(key)?.forEach((listener) => listener());
 }
 
@@ -18,7 +19,8 @@ function onStorage(event: StorageEvent): void {
   else notify(event.key);
 }
 
-function subscribeKey(key: string, onChange: () => void): () => void {
+/** Subscribes to changes of `key` (this tab and, via the storage event, other tabs). Shared with `useStoredChoice`. */
+export function subscribeKey(key: string, onChange: () => void): () => void {
   let listeners = listenersByKey.get(key);
   if (!listeners) {
     listeners = new Set();

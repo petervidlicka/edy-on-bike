@@ -65,3 +65,6 @@ pr_review*.md
 party/node_modules
 party/.wrangler
 party/.dev.vars
+
+# python bytecode
+__pycache__/

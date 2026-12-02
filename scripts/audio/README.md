@@ -6,7 +6,7 @@ library only.
 
 | Tool | Makes | Installs to |
 |---|---|---|
-| `generate_music.py` | One looping track per biome (about 150 s, instrumental, `mp3_44100_128`) | `public/music.mp3` (suburban), `public/music-dubai.mp3`, `public/music-austria.mp3`, `public/music-tokyo.mp3` |
+| `generate_music.py` | One candidate set per biome (90 s, instrumental, `mp3_44100_128`) | `public/music.mp3` (suburban), `public/music-dubai.mp3`, `public/music-austria.mp3`, `public/music-tokyo.mp3` |
 | `generate_voice.py` + `voice.json` | Edy's short voice clips (Edy is a kid) | `public/voice/<set>-<n>.mp3` |
 
 This folder only holds tooling. Generated audio is installed and committed separately, after
@@ -22,20 +22,30 @@ listening.
    and the script warns; re-install with `--replace` after installing ffmpeg.
 
 Each generation run asks for Touch ID and **spends ElevenLabs credits** (sound effects about 40
-credits per second, music and speech by their own rates). `--dry-run` shows what would be sent and
-an estimate; `--list` and `--check` never send anything and need no key.
+credits per second, speech about one per character, music at its own rate). Reading is free and
+needs no key, but only when run directly: `npm run audio:list`, `npm run audio:check` and
+`python3 scripts/audio/<tool>.py --list|--check|--dry-run` never trigger Touch ID, whereas
+`npm run audio:music` and `npm run audio:voice` always go through 1Password, even for `--dry-run`
+(use `python3` directly for dry runs). The voice `--dry-run` prints the request count and an
+estimate; the music `--dry-run` prints the requests only (no credit estimate).
+
+Safety rails: `generate_voice.py` needs set names or `--all`, shows the paid request count and
+estimate first, and requires `--yes` above 1,500 credits (the default full run is 135 requests,
+about 8,100 credits). A bad key, no credits or an unknown voice id stops the run at once. A server
+error is retried once and the log says so, since a retry may be billed twice.
 
 ## Workflow
 
-1. List: `python3 scripts/audio/generate_music.py --list`, or `generate_voice.py --list`.
+1. List: `npm run audio:list` (no key, no Touch ID).
 2. Validate: `npm run audio:check` (both tools' `--check`; sends nothing).
 3. Generate takes (asks for Touch ID, costs credits):
    - Music: `npm run audio:music -- tokyo_a tokyo_b`
-   - Voice: `npm run audio:voice -- crash big-trick` (see "Voice" for the audition first)
+   - Voice: `npm run audio:voice -- crash big-trick` (see "Voice" for the audition first; a bare
+     `audio:voice` sends nothing and prints usage)
 4. Listen. Takes live in `scripts/audio_sources/` (git-ignored), never in `public/`:
    - `elevenlabs_music/<track>/take_NN.mp3`
    - `elevenlabs_voice/<set>/<line>_take_NN.mp3`, and `elevenlabs_voice/_audition/<voice>/`.
-5. Install the chosen take:
+5. Install the chosen take (all or nothing: if any step fails, nothing in `public/` changes):
    - Music: `python3 scripts/audio/generate_music.py --install tokyo_a 2`
    - Voice: `python3 scripts/audio/generate_voice.py --install crash ouch/2,oof/1`
 6. Listen in the game, then commit the files in `public/`.
@@ -46,11 +56,25 @@ settings is kept next to the takes); `--force` regenerates. New takes move the o
 
 ## Music
 
-Each biome has two candidate prompts (`<biome>_a`, `<biome>_b`) so directions can be compared.
-Both share the biome's `reference_style` in the `BIOMES` table at the top of the script: the one
-place to describe what the current track sounds like (genre, tempo, mood, instrumentation), so
-the generated tracks match it. It is empty until filled in. A shared `STYLE` adds "instrumental,
-loop-friendly, upbeat, family-friendly" to every prompt.
+The prompts are owner-supplied, written from an analysis of the existing tracks' style (genre, tempo,
+key, mood, instrumentation, and the arc of the first minute). They describe a style and never name
+or ask to copy a specific song, artist or melody: the model invents the melody. Suburbs has one
+candidate (`suburban_a`; take several). The other biomes have `<biome>_a` (the prompt as written) and
+`<biome>_b` (the same plus one optional addition: a Middle Eastern accent for Dubai, a shared
+"16-bit arcade synth lead and punchy drums" thread for Austria and Tokyo). A short shared suffix
+(instrumental, no vocals, no spoken words) is added to each, and `force_instrumental` is set.
+
+**Length: 90 s.** A biome lasts 60 s and each biome change restarts the incoming track from 0:00
+(music also stops on a crash), so a track never plays past about a minute.
+
+**Loudness.** The game plays all tracks at one fixed gain, so `--install` level-matches the take
+with ffmpeg (two-pass `loudnorm`, -14 LUFS integrated, -1.5 dBTP, 128 kbps stereo 44.1 kHz MP3),
+writing to a temporary file and renaming it into place. Without ffmpeg the take is copied as-is with
+a warning that it is not level-matched; install it again after `brew install ffmpeg`.
+
+Each take has a `take_NN.json` next to it recording its prompt, model, format and length.
+`--install` shows it and refuses a take made from a different prompt or length (`--allow-stale`
+overrides). Take numbers always continue after the highest existing one.
 
 ## Voice
 
@@ -66,7 +90,12 @@ character:
 Pick the voice first: `npm run audio:voice -- --audition` makes the same three lines for every
 candidate kid voice (`--voices energetic_boy cool_older_kid` for some; `--mode speech` once ids
 are filled in). Listen, then set `"voice"` in `voice.json` and generate the sets. Use `--mode
-speech|sfx` to override a set's mode for one run.
+speech|sfx` to override a set's mode for one run. Audition clips are fingerprinted like the sets:
+editing a voice description or an audition line regenerates them on the next run.
+
+In `sfx` mode the model may not say exactly the words in `text`. Listen before installing: the
+CREDITS rows quote that text. `--install` refuses takes made from settings that have since changed
+in `voice.json` (`--allow-stale` overrides, and CREDITS then quotes the current text).
 
 On install, each clip is renumbered after the clips already in `public/voice/` (`--replace` to
 start the set again), post-processed with ffmpeg as in `public/voice/README.md`, a row per clip

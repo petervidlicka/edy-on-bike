@@ -39,8 +39,13 @@ export function SkinPreview({ skin, style }: { skin: SkinDefinition; style?: CSS
       width={SKIN_PREVIEW_W}
       height={SKIN_PREVIEW_H}
       aria-hidden="true"
-      // Explicit CSS size: the denser backing store must not change the intrinsic layout size
-      style={{ width: SKIN_PREVIEW_W, height: SKIN_PREVIEW_H, imageRendering: "pixelated", ...style }}
+      // Callers that give no size get the logical size, so the denser backing store can't change the
+      // layout; callers that size one axis keep their auto/aspect-ratio behaviour on the other.
+      style={{
+        ...(style?.width === undefined && style?.height === undefined ? { width: SKIN_PREVIEW_W, height: SKIN_PREVIEW_H } : null),
+        imageRendering: "pixelated",
+        ...style,
+      }}
     />
   );
 }

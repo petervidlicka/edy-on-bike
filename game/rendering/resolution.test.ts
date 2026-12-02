@@ -1,5 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
-import { computeBackingSize, getRenderScale, MAX_BACKING_PIXELS, onRenderScaleChange, setRenderScale } from "./resolution";
+/**
+ * Unit tests for the backing-store sizing maths and the shared render-scale state.
+ */
+import { describe, expect, it } from "vitest";
+import { BUDGET_SCALE_STEP, computeBackingSize, getRenderScale, MAX_BACKING_PIXELS, resolutionQuery, setRenderScale } from "./resolution";
 
 describe("computeBackingSize", () => {
   it("uses the device pixel ratio", () => {
@@ -18,11 +21,22 @@ describe("computeBackingSize", () => {
     }
   });
 
-  it("lowers the scale on a large window to fit the budget", () => {
+  it("lowers the scale to the largest budget step that fits", () => {
     const r = computeBackingSize(2560, 1440, 3);
-    expect(r.scale).toBeLessThan(3);
-    expect(r.scale).toBeGreaterThanOrEqual(1);
-    expect(r.width * r.height).toBeLessThanOrEqual(MAX_BACKING_PIXELS * 1.001);
+    // sqrt(8e6 / (2560*1440)) = 1.473, floored to the 0.25 step
+    expect(r.scale).toBe(1.25);
+    expect(r.width * r.height).toBeLessThanOrEqual(MAX_BACKING_PIXELS);
+    const next = r.scale + BUDGET_SCALE_STEP;
+    expect(2560 * 1440 * next * next).toBeGreaterThan(MAX_BACKING_PIXELS);
+  });
+
+  it("keeps the 3x cap inside the budget and never exceeds the ratio", () => {
+    expect(computeBackingSize(1000, 500, 5).scale).toBe(3);
+    expect(computeBackingSize(2000, 1000, 1.5).scale).toBe(1.5);
+  });
+
+  it("changes in steps while a big window resizes", () => {
+    expect(computeBackingSize(2000, 1200, 3).scale).toBe(computeBackingSize(2001, 1200, 3).scale);
   });
 
   it("never goes below 1, even when 1x already exceeds the budget", () => {
@@ -47,19 +61,24 @@ describe("computeBackingSize", () => {
 });
 
 describe("render scale state", () => {
-  it("notifies listeners only on a real change", () => {
-    const fn = vi.fn();
-    const off = onRenderScaleChange(fn);
-    setRenderScale(2);
-    setRenderScale(2.001);
-    expect(fn).toHaveBeenCalledTimes(1);
-    expect(getRenderScale()).toBe(2);
-    setRenderScale(NaN);
-    expect(getRenderScale()).toBe(1);
-    expect(fn).toHaveBeenCalledTimes(2);
-    off();
-    setRenderScale(3);
-    expect(fn).toHaveBeenCalledTimes(2);
-    setRenderScale(1);
+  it("reports a change only when the scale really moves", () => {
+    try {
+      expect(setRenderScale(2)).toBe(true);
+      expect(setRenderScale(2.004)).toBe(false);
+      expect(setRenderScale(2.006)).toBe(false);
+      expect(getRenderScale()).toBe(2);
+      expect(setRenderScale(NaN)).toBe(true);
+      expect(getRenderScale()).toBe(1);
+    } finally {
+      setRenderScale(1);
+    }
+  });
+});
+
+describe("resolutionQuery", () => {
+  it("builds a dppx query and falls back to 1", () => {
+    expect(resolutionQuery(2)).toBe("(resolution: 2dppx)");
+    expect(resolutionQuery(1.5)).toBe("(resolution: 1.5dppx)");
+    expect(resolutionQuery(NaN)).toBe("(resolution: 1dppx)");
   });
 });

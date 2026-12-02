@@ -3,7 +3,7 @@
  * combo meter): box mapping, polygons, rounded boxes, contact shadows, round-capped
  * strokes, soft glows and deterministic noise.
  */
-import { getRenderScale, onRenderScaleChange } from "./resolution";
+import { getRenderScale } from "./resolution";
 
 /** A canvas point as [x, y]. */
 export type Pt = [number, number];
@@ -253,6 +253,18 @@ export interface SpriteOptions {
   pad?: number;
 }
 
+/** The sprite scale the caches currently hold. */
+let cachedSpriteScale = 0;
+
+/** Drops cached sprites rasterised at a different effective scale than the current one. */
+function syncSpriteCaches(): void {
+  const scale = spriteScale();
+  if (scale === cachedSpriteScale) return;
+  cachedSpriteScale = scale;
+  spriteCache.clear();
+  labelCache.clear();
+}
+
 /** Adds to a bounded cache, dropping the oldest entry (Map keeps insertion order) when full. */
 function putBounded<V>(cache: Map<string, V>, key: string, value: V, max: number): void {
   if (cache.size >= max) {
@@ -270,6 +282,7 @@ function putBounded<V>(cache: Map<string, V>, key: string, value: V, max: number
  * @returns The sprite, or null where offscreen canvases aren't available (SSR, tests).
  */
 export function cachedSprite(key: string, w: number, h: number, draw: SpriteDraw, opts: SpriteOptions = {}): HTMLCanvasElement | null {
+  syncSpriteCaches();
   const pad = opts.pad ?? 0;
   const cw = Math.round(w);
   const ch = Math.round(h);
@@ -333,12 +346,6 @@ interface LabelSprite {
 }
 
 const labelCache = new Map<string, LabelSprite>();
-
-// Sprites hold pixels at the old density after a render-scale change (DPR or zoom), so drop them
-onRenderScaleChange(() => {
-  spriteCache.clear();
-  labelCache.clear();
-});
 const MAX_CACHED_LABELS = 256;
 /** Horizontal breathing room on each side of a label, so glyph overhangs aren't clipped. */
 const LABEL_PAD = 2;
@@ -369,6 +376,7 @@ function paintLabel(ctx: CanvasRenderingContext2D, label: TextLabel, w: number, 
  */
 export function drawCachedText(ctx: CanvasRenderingContext2D, label: TextLabel, x: number, y: number): void {
   const align = label.align ?? "center";
+  syncSpriteCaches();
   const key = `${label.text}|${label.font}|${label.color}|${align}|${label.maxWidth ?? ""}`;
   let sprite = labelCache.get(key);
   if (!sprite) {

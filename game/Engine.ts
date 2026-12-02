@@ -123,6 +123,7 @@ export class Engine {
   private readonly floatingTextStyle: FloatingTextStyle = {};
   /** Logical-to-device scale of the canvas backing store (HiDPI); logical units stay CSS px. */
   private scaleX = 1;
+  /** Vertical counterpart of `scaleX`; differs from it only by backing-store rounding. */
   private scaleY = 1;
   private canvasW: number = 0;
   private canvasH: number = 0;
@@ -204,21 +205,44 @@ export class Engine {
     this.rafId = requestAnimationFrame(this.loop);
   }
 
-  resize(w: number, h: number): void {
-    const prevGroundY = this.groundY;
-    this.canvasW = w;
-    this.canvasH = h;
-    this.groundY = Math.floor(h * GROUND_RATIO);
-    // Backing store follows the device pixel ratio; logical sizes above stay in CSS px.
-    // Assigning width/height clears the canvas and resets context state, so only do it on change.
+  /**
+   * Re-reads the device pixel ratio and resizes the backing store to match, leaving all
+   * gameplay and scenery state alone. Call it when only the pixel ratio changed (the window
+   * moved to another monitor).
+   */
+  refreshPixelRatio(): void {
+    this.updateBackingStore(this.canvasW, this.canvasH);
+    // Resizing the backing store clears it; the loop redraws, but a paused game needs a manual redraw
+    if (this.isPaused()) this.render();
+  }
+
+  /**
+   * Sizes the backing store (device pixels) for a logical size and records the base scale.
+   * Logical sizes stay in CSS px. Assigning width/height clears the canvas and resets
+   * context state, so it only happens on change.
+   */
+  private updateBackingStore(w: number, h: number): void {
     const dpr = typeof window === "undefined" ? 1 : window.devicePixelRatio;
     const backing = computeBackingSize(w, h, dpr);
     if (this.canvas.width !== backing.width) this.canvas.width = backing.width;
     if (this.canvas.height !== backing.height) this.canvas.height = backing.height;
     this.scaleX = backing.scaleX;
     this.scaleY = backing.scaleY;
-    // Module-level because sprite caches can't reach the Engine; only one Engine is mounted at a time
+    // Module-level because sprite caches can't reach the Engine; every engine sizes to the window, so they agree
     setRenderScale(backing.scale);
+  }
+
+  resize(w: number, h: number): void {
+    // Same logical size (e.g. a zoom or monitor change that fires resize): refresh pixels only
+    if (w === this.canvasW && h === this.canvasH) {
+      this.refreshPixelRatio();
+      return;
+    }
+    const prevGroundY = this.groundY;
+    this.canvasW = w;
+    this.canvasH = h;
+    this.groundY = Math.floor(h * GROUND_RATIO);
+    this.updateBackingStore(w, h);
     this.widestView = getViewBounds(MIN_CAMERA_ZOOM, w, h, this.groundY);
     // Rebuilt for the new size; mid-transition it jumps straight to the incoming biome
     this.scenery.reset(this.envManager.getTargetEnvironment(), w, h, this.groundY);

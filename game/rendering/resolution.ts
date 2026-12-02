@@ -4,10 +4,15 @@
  * sharp, and a base transform maps logical units onto them. This file holds the pure
  * sizing maths plus the one piece of shared state (the current render scale) that
  * offscreen sprite caches read, so they rasterise at the density the screen needs.
+ * Every Engine sizes to the window, so engines that coexist (backdrop, race) all compute
+ * the same scale and the shared value is consistent.
  */
 
 /** Highest device-pixel ratio we render at; beyond 3x the extra detail isn't visible. */
 export const MAX_RENDER_SCALE = 3;
+
+/** Granularity of a budget-limited scale, so dragging a big window doesn't change it every pixel. */
+export const BUDGET_SCALE_STEP = 0.25;
 
 /** Backing-pixel ceiling (about a 4K frame) so huge windows don't tank the frame rate. */
 export const MAX_BACKING_PIXELS = 8_000_000;
@@ -44,7 +49,9 @@ export function computeBackingSize(cssW: number, cssH: number, devicePixelRatio?
   let scale = Math.min(dpr, MAX_RENDER_SCALE);
   const cssArea = w * h;
   if (cssArea > 0 && cssArea * scale * scale > MAX_BACKING_PIXELS) {
-    scale = Math.sqrt(MAX_BACKING_PIXELS / cssArea);
+    // Round down to a step so the result still fits the budget
+    const fit = Math.sqrt(MAX_BACKING_PIXELS / cssArea);
+    scale = Math.min(scale, Math.floor(fit / BUDGET_SCALE_STEP + 1e-9) * BUDGET_SCALE_STEP);
   }
   scale = Math.max(1, scale);
   const width = Math.round(w * scale);
@@ -60,7 +67,6 @@ export function computeBackingSize(cssW: number, cssH: number, devicePixelRatio?
 }
 
 let renderScale = 1;
-const listeners = new Set<() => void>();
 
 /** The scale the engine currently renders at (1 until an Engine reports one). */
 export function getRenderScale(): number {
@@ -68,24 +74,25 @@ export function getRenderScale(): number {
 }
 
 /**
- * Records the engine's render scale and tells caches to drop anything rasterised at the
- * old one. This is module-level because sprite helpers have no handle on the Engine;
- * it is safe because only one Engine is ever mounted at a time (see useGameEngine).
+ * Records the engine's render scale. Module-level because sprite helpers have no handle
+ * on the Engine; caches compare their own effective scale against it before reuse.
  * @param scale - Nominal uniform scale from {@link computeBackingSize}.
+ * @returns True if the value actually changed.
  */
-export function setRenderScale(scale: number): void {
+export function setRenderScale(scale: number): boolean {
   const next = Number.isFinite(scale) && scale >= 1 ? scale : 1;
-  // Compare at 1/100 so sub-pixel jitter in the budget scale doesn't thrash the caches
-  if (Math.round(next * 100) === Math.round(renderScale * 100)) return;
+  // Ignore float noise; real changes are at least a budget step apart
+  if (Math.abs(next - renderScale) < 0.01) return false;
   renderScale = next;
-  for (const listener of listeners) listener();
+  return true;
 }
 
 /**
- * Registers a callback fired when the render scale changes, for caches to clear themselves.
- * @returns An unsubscribe function.
+ * Media query that matches only while the device pixel ratio is `dpr`, so it fires once
+ * when the ratio changes (monitor move) and must be re-armed with the new ratio.
+ * @example
+ * resolutionQuery(2); // "(resolution: 2dppx)"
  */
-export function onRenderScaleChange(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+export function resolutionQuery(dpr: number): string {
+  return `(resolution: ${Number.isFinite(dpr) && dpr > 0 ? dpr : 1}dppx)`;
 }

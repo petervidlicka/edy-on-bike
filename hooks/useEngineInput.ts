@@ -94,6 +94,8 @@ export function useEngineInput(
     // Gamepad presses never repeat, so a held button can't skip the crash or queue tricks
     const handleGamepad = (e: GamepadPressEvent) => {
       const { button } = e.detail;
+      // Presses come from a requestAnimationFrame poll, not a user gesture, so this cannot unlock
+      // a suspended context; it only helps where the browser already allows audio
       engineRef.current?.unlockAudio();
       if (button === "A") jumpIfAllowed();
       else if (button === "Start" && allowPause) engineRef.current?.pause("user");
@@ -107,14 +109,19 @@ export function useEngineInput(
       jumpIfAllowed();
     };
 
+    // touchend (not touchstart) is what grants user activation, so unlock there too
+    const handleTouchEnd = () => engineRef.current?.unlockAudio();
+
     window.addEventListener("keydown", handleKeyDown);
     const removeGamepad = addGamepadPressListener(handleGamepad);
     const canvas = canvasRef.current;
     canvas?.addEventListener("touchstart", handleTouch, { passive: false });
+    canvas?.addEventListener("touchend", handleTouchEnd);
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
       removeGamepad();
       canvas?.removeEventListener("touchstart", handleTouch);
+      canvas?.removeEventListener("touchend", handleTouchEnd);
     };
   }, [engineRef, canvasRef, allowIdleStart, allowPause]);
 }

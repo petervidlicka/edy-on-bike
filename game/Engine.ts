@@ -88,6 +88,11 @@ export interface EngineOptions {
    */
   rng?: { random(): number };
   multiplayer?: MultiplayerAdapter;
+  /**
+   * Fetch the first music track as soon as the engine exists. Set it for engines that will
+   * play a run (single-player, multiplayer race), not for an idle backdrop.
+   */
+  prefetchMusic?: boolean;
 }
 
 export class Engine {
@@ -133,7 +138,7 @@ export class Engine {
   /** Trick landing hooks, built once; `player` is refreshed each frame since restart/resize replace it. */
   private readonly trickCtx: TrickContext;
   private callbacks: EngineCallbacks;
-  private sound = new SoundManager();
+  private readonly sound: SoundManager;
   /** The ambulance that may follow a crash, with the one-rescue-per-run rule and the IDDQD cheat. */
   private rescue: AmbulanceSequence;
   private skin: SkinDefinition = getSkinById("default");
@@ -150,6 +155,7 @@ export class Engine {
   private boost: TrickBoost | null = null;
 
   constructor(canvas: HTMLCanvasElement, callbacks: EngineCallbacks, options?: EngineOptions) {
+    this.sound = new SoundManager({ prefetchMusic: options?.prefetchMusic ?? false });
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d")!;
     this.callbacks = callbacks;
@@ -229,8 +235,9 @@ export class Engine {
   }
 
   /**
-   * Resumes a suspended or interrupted audio context. Call it synchronously from user
-   * gestures (touch, key, pause-menu Resume); a no-op when audio is already running.
+   * Resumes a suspended or interrupted audio context and repeats a music start that gave up.
+   * Call it synchronously inside real user gestures (touchend, key press, pause-menu Resume
+   * press): iOS only honours resume() there. A no-op when audio is already running.
    */
   unlockAudio(): void {
     this.sound.unlockAudio();

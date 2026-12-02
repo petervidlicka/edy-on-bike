@@ -68,6 +68,12 @@ const BOINGS = [
   { at: 1.4, from: 280, to: 480, rise: 0.12, level: 0.2 },
 ];
 
+/** Options for {@link SoundManager}. */
+export interface SoundManagerOptions {
+  /** Fetch the first music track up front. Only for engines that will play a run. */
+  prefetchMusic?: boolean;
+}
+
 export class SoundManager {
   // AudioContext is created lazily on first play to satisfy browser autoplay policy
   private ctx: AudioContext | null = null;
@@ -99,27 +105,57 @@ export class SoundManager {
    * (the only way to control volume on iOS); the element-based player is a fallback for
    * environments without Web Audio.
    */
-  private readonly music: MusicController =
-    typeof AudioContext === "undefined"
-      ? new HtmlAudioMusicPlayer()
-      : new MusicPlayer(createWebAudioMusicEnv(() => this.getCtx()));
+  private readonly music: MusicController;
+  /** Whether music is meant to be playing (started, not stopped); the mute flag is separate. */
+  private musicPlaying = false;
+  private musicMuted = false;
+  /** The audio-session category is claimed at most once per manager (see claimAudioSession). */
+  private audioSessionClaimed = false;
+  /** Whether a failed resume() has been reported, so effects do not repeat the warning. */
+  private resumeWarned = false;
+
+  /**
+   * @param options - `prefetchMusic`: fetch the first music track's bytes up front. Enable it
+   *   only for an engine that will play a run, not for an idle backdrop.
+   */
+  constructor(options: SoundManagerOptions = {}) {
+    this.music =
+      typeof AudioContext === "undefined"
+        ? new HtmlAudioMusicPlayer()
+        : new MusicPlayer(createWebAudioMusicEnv(() => this.requireCtx()), {
+            prefetchDefaultTrack: options.prefetchMusic ?? false,
+          });
+  }
 
   /** Edy's voice lines. Shares this manager's AudioContext, SFX mute and music ducking. */
   readonly voice = new VoiceManager({
-    getContext: () => this.getCtx(),
+    getContext: () => this.requireCtx(),
     isMuted: () => this.sfxMuted,
     duckMusic: (level, rampMs) => this.music.duck(level, rampMs),
   });
 
-  private getCtx(): AudioContext {
-    if (this.destroyed) {
-      throw new Error("SoundManager was destroyed: refusing to create an AudioContext after teardown");
-    }
+  /**
+   * The shared context, created on first use (inside a user gesture) and resumed if it is
+   * not running. Null after destroy(): a stale sound call must be a silent no-op, and no
+   * context may be created once the game screen is gone.
+   */
+  private getCtx(): AudioContext | null {
+    if (this.destroyed) return null;
     if (!this.ctx) {
       this.ctx = new AudioContext();
     }
     this.resumeIfNeeded(this.ctx);
     return this.ctx;
+  }
+
+  /**
+   * For the voice and music players, which both stop calling it once destroyed (they are
+   * destroyed before the context goes), so the throw is unreachable in practice.
+   */
+  private requireCtx(): AudioContext {
+    const ctx = this.getCtx();
+    if (!ctx) throw new Error("SoundManager was destroyed: no AudioContext is created after teardown");
+    return ctx;
   }
 
   /**
@@ -129,9 +165,17 @@ export class SoundManager {
    */
   private resumeIfNeeded(ctx: AudioContext): void {
     if (ctx.state === "running" || ctx.state === "closed") return;
-    ctx.resume().catch((error: unknown) => {
-      if (ctx.state !== "closed") console.warn("[audio] Could not resume the AudioContext", error);
-    });
+    ctx.resume().then(
+      () => {
+        this.resumeWarned = false;
+      },
+      (error: unknown) => {
+        // Every sound effect asks for the context, so report a refused resume only once
+        if (ctx.state === "closed" || this.resumeWarned) return;
+        this.resumeWarned = true;
+        console.warn("[audio] Could not resume the AudioContext", error);
+      },
+    );
   }
 
   /**
@@ -141,11 +185,28 @@ export class SoundManager {
    * creates the context earlier than the first sound would.
    */
   unlockAudio(): void {
-    if (this.ctx) this.resumeIfNeeded(this.ctx);
+    if (this.destroyed || !this.ctx) return;
+    this.resumeIfNeeded(this.ctx);
+    // A play attempt that gave up during the interruption is repeated now
+    this.music.retry();
   }
 
   setMusicMuted(muted: boolean): void {
+    this.musicMuted = muted;
     this.music.setMuted(muted);
+    this.claimAudioSession();
+  }
+
+  /**
+   * Claims the iOS audio-session category the first time music is actually about to be
+   * audible (playing and not muted), and never again for this manager. A player who keeps
+   * music muted therefore keeps the behaviour they have today. The category is not switched
+   * back when music is muted later (a product decision for the owner).
+   */
+  private claimAudioSession(): void {
+    if (this.audioSessionClaimed || !this.musicPlaying || this.musicMuted) return;
+    this.audioSessionClaimed = true;
+    claimGameAudioSession();
   }
 
   setSfxMuted(muted: boolean): void {
@@ -162,6 +223,7 @@ export class SoundManager {
   playJump(isDouble = false): void {
     if (this.sfxMuted) return;
     const ctx = this.getCtx();
+    if (!ctx) return;
     const now = ctx.currentTime;
     // Sine wave with a fast upward sweep — clean and punchy, not muffled
     const freqFrom = isDouble ? 500 : 350;
@@ -179,6 +241,7 @@ export class SoundManager {
     if (this.sfxMuted) return;
     this.stopCrashSounds();
     const ctx = this.getCtx();
+    if (!ctx) return;
     // Everything goes through one bus so a skipped, paused or restarted crash can be silenced,
     // including the boings and rustles scheduled up to 1.5 s ahead
     const out = ctx.createGain();
@@ -234,6 +297,7 @@ export class SoundManager {
   /** Faceplant: a dull wet smack of band-passed noise, a body thump and a short squelch. */
   private playSplat(out: AudioNode): void {
     const ctx = this.getCtx();
+    if (!ctx) return;
     const now = ctx.currentTime;
 
     const noise = ctx.createBufferSource();
@@ -272,6 +336,7 @@ export class SoundManager {
   /** Tree hang: a hollow wooden bonk, then a short rustle of leaves shaken loose. */
   private playBonk(out: AudioNode): void {
     const ctx = this.getCtx();
+    if (!ctx) return;
     const now = ctx.currentTime;
 
     this.sweep(ctx, out, "sine", 300, 140, now, 0.18, 0.65);
@@ -301,6 +366,7 @@ export class SoundManager {
   /** Car bonk: a dull knock on the car, then rising springy boings as the rider lands and rebounds. */
   private playBoing(out: AudioNode): void {
     const ctx = this.getCtx();
+    if (!ctx) return;
     const now = ctx.currentTime;
 
     this.sweep(ctx, out, "sine", 130, 55, now, 0.14, 0.6);
@@ -334,6 +400,7 @@ export class SoundManager {
 
   private playClassicCrash(out: AudioNode): void {
     const ctx = this.getCtx();
+    if (!ctx) return;
     const now = ctx.currentTime;
 
     // Low-pass filtered noise — removes the hiss, keeps the dull scrape/rumble
@@ -357,11 +424,13 @@ export class SoundManager {
   }
 
   startMusic(): void {
-    claimGameAudioSession();
+    this.musicPlaying = true;
+    this.claimAudioSession();
     this.music.start();
   }
 
   stopMusic(): void {
+    this.musicPlaying = false;
     this.music.stop();
   }
 
@@ -398,6 +467,7 @@ export class SoundManager {
   playComboStep(links = 1): void {
     if (this.sfxMuted) return;
     const ctx = this.getCtx();
+    if (!ctx) return;
     const now = ctx.currentTime;
     const steps = Math.min(Math.max(0, links - 1), COMBO_PITCH_MAX_STEPS);
     const transpose = 2 ** ((steps * COMBO_PITCH_SEMITONES_PER_LINK) / 12);
@@ -414,6 +484,7 @@ export class SoundManager {
   playComboCashIn(multiplier: number): void {
     if (this.sfxMuted) return;
     const ctx = this.getCtx();
+    if (!ctx) return;
     const now = ctx.currentTime;
     const big = multiplier >= 3;
     const level = 0.16 + Math.min(multiplier, 4) * 0.025;
@@ -433,6 +504,7 @@ export class SoundManager {
     // Never stack two sirens (e.g. resume after a pause that didn't stop it)
     this.stopSiren();
     const ctx = this.getCtx();
+    if (!ctx) return;
     const now = ctx.currentTime;
 
     // Two-tone wee-woo siren — alternating 600/800 Hz every 0.3s. A
@@ -522,6 +594,7 @@ export class SoundManager {
     if (this.sfxMuted) return;
     this.stopGrind();
     const ctx = this.getCtx();
+    if (!ctx) return;
     const now = ctx.currentTime;
 
     // One second of noise is enough to loop without an audible repeat once filtered
@@ -566,6 +639,7 @@ export class SoundManager {
   playRevive(): void {
     if (this.sfxMuted) return;
     const ctx = this.getCtx();
+    if (!ctx) return;
     const now = ctx.currentTime;
     for (let i = 0; i < REVIVE_NOTES.length; i++) {
       tone(ctx, ctx.destination, { type: "sine", freq: REVIVE_NOTES[i], at: now + i * 0.08, length: 0.25, level: 0.25 });
@@ -578,6 +652,7 @@ export class SoundManager {
   playUnlock(): void {
     if (this.sfxMuted) return;
     const ctx = this.getCtx();
+    if (!ctx) return;
     const now = ctx.currentTime;
     for (let i = 0; i < UNLOCK_NOTES.length; i++) {
       tone(ctx, ctx.destination, { type: "triangle", freq: UNLOCK_NOTES[i], at: now + i * 0.09, length: 0.35, level: 0.22 });
@@ -603,6 +678,7 @@ export class SoundManager {
     this.voice.stop();
     this.stopGrind();
     this.stopCrashSounds();
+    this.musicPlaying = false;
     this.music.reset();
   }
 }

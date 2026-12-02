@@ -77,7 +77,8 @@ export function PauseMenu({
   }, [counting]);
 
   const startResume = useCallback(() => {
-    // Inside the tap/key press: the only moment iOS lets an interrupted AudioContext resume
+    // Inside the tap or key press, the one moment iOS lets an interrupted AudioContext resume.
+    // A gamepad press is polled rather than a gesture, so there this does nothing useful.
     engineRef.current?.unlockAudio();
     setCountdown((c) => c ?? COUNTDOWN_START);
   }, [engineRef]);

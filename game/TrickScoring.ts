@@ -109,6 +109,7 @@ export class TrickScoring {
     // Multiplied points, so a climbing combo chain pushes the rider further
     host.boost?.onTrick(paid, sketchy);
     host.sound.playComboStep(this.chain.links);
+    if (sketchy) host.sound.playSketchyLanding();
     const player = host.player();
     host.addFloatingText(createTrickFloatingText(label, paid, player.x, player.y, player.width, sketchy, multiplier));
     host.emit({ type: "trickLanded", label, tricks, points: paid, sketchy, big: bonus >= BIG_TRICK_POINTS, multiplier });

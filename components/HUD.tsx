@@ -7,6 +7,7 @@ import type { EngineStats } from "@/hooks/engineStats";
 import type { TrickFeedbackData } from "@/hooks/useGameEngine";
 import { AudioControls } from "./AudioControls";
 import { JumpButton } from "./JumpButton";
+import { showsDpad, useControlMode } from "@/hooks/useControlMode";
 import { LiveHudChip } from "./LiveHudChip";
 import { TrickDpad } from "./TrickDpad";
 import { TrickFeedbackPopup, trickFeedbackColor } from "./TrickFeedbackPopup";
@@ -57,6 +58,7 @@ export const HUD = memo(function HUD({
   onSuperman,
   onNoHander,
 }: HUDProps) {
+  const [controlMode] = useControlMode();
   return (
     <>
       {/* Score + speed — top right */}
@@ -98,6 +100,7 @@ export const HUD = memo(function HUD({
         onFrontflip={onFrontflip}
         onSuperman={onSuperman}
         onNoHander={onNoHander}
+        hidden={!showsDpad(controlMode)}
       />
     </>
   );

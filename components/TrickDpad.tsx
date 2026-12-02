@@ -96,18 +96,20 @@ interface TrickDpadProps {
   onFrontflip: () => void;
   onSuperman: () => void;
   onNoHander: () => void;
+  /** Hides the pad (Swipe control mode). */
+  hidden?: boolean;
 }
 
 /**
  * Hidden while a gamepad is connected, since the controller's own D-pad does the job.
  * Memoised: pass stable handlers and it never re-renders during a run.
- * @param props - One handler per trick.
+ * @param props - One handler per trick, and `hidden` to hide the pad when swipes replace it.
  * @example
  * <TrickDpad onBackflip={backflip} onFrontflip={frontflip} onSuperman={superman} onNoHander={noHander} />
  */
-export const TrickDpad = memo(function TrickDpad({ onBackflip, onFrontflip, onSuperman, onNoHander }: TrickDpadProps) {
+export const TrickDpad = memo(function TrickDpad({ onBackflip, onFrontflip, onSuperman, onNoHander, hidden = false }: TrickDpadProps) {
   const hasGamepad = useGamepadConnected();
-  if (hasGamepad) return null;
+  if (hasGamepad || hidden) return null;
 
   return (
     <div

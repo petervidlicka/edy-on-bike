@@ -24,7 +24,7 @@ Wrap the existing Next.js web game in Capacitor to publish on iOS App Store and 
 ## Stage 2: Capacitor Setup — DONE
 
 - [x] Installed `@capacitor/core`, `@capacitor/cli`, `@capacitor/ios`, `@capacitor/android`
-- [x] Installed plugins: `@capacitor/splash-screen`, `@capacitor/status-bar`
+- [x] Installed plugins: `@capacitor/splash-screen`, `@capacitor/status-bar`, `@capacitor/haptics`, `@capacitor/share`, `@capacitor/filesystem`
 - [x] Initialized Capacitor (`capacitor.config.ts`)
 - [x] Added iOS and Android native projects
 - [x] Configured splash screen (auto-hide, dark background) and status bar (dark overlay)
@@ -35,22 +35,16 @@ Wrap the existing Next.js web game in Capacitor to publish on iOS App Store and 
   - `npm run cap:ios` — open Xcode
   - `npm run cap:android` — open Android Studio
   - `npm run cap:assets` — generate all icons and splash screens
+  - `npm run icons:render` — regenerate full-bleed source PNGs from the original icon
 
 ---
 
-## Stage 3: App Icons & Splash Screens — YOUR ACTION NEEDED
+## Stage 3: App Icons & Splash Screens — DONE
 
-The `assets/` directory is set up with the existing 512x512 icon as a placeholder. For best results:
-
-1. **Create a 1024x1024 PNG icon** (no transparency — required by Apple). Place it at:
-   - `assets/icon-only.png` — the main app icon
-   - `assets/icon-foreground.png` — Android adaptive icon foreground layer
-   - `assets/icon-background.png` — Android adaptive icon background (can be solid color)
-2. **Optionally create a splash screen** source image (2732x2732 center-aligned logo on dark bg):
-   - `assets/splash.png`
-   - `assets/splash-dark.png`
-3. Run: `npm run cap:assets`
-4. Verify icons in `ios/App/App/Assets.xcassets/` and `android/app/src/main/res/mipmap-*/`
+- [x] Full-bleed 1024×1024 PNG icons (`assets/icon-only.png`, `icon-foreground.png`, `icon-background.png`) and 2732×2732 splash sources (`assets/splash.png`, `assets/splash-dark.png`) generated via `scripts/icons/prepare-original.mjs`
+- [x] Ran `npm run cap:assets` and updated `ios/App/App/Assets.xcassets/`, `android/app/src/main/res/mipmap-*/`, `public/icon-*.png`, `app/icon.png`, and `app/apple-icon.png`
+- [x] Compressed `public/splash-bg.png`
+- [ ] Visually verify icons and splash screens on a real iPhone and Android device (no Xcode asset catalog warnings; round/squircle/square Android masks)
 
 ---
 
@@ -59,23 +53,26 @@ The `assets/` directory is set up with the existing 512x512 icon as a placeholde
 ### Prerequisites
 - [ ] Apple Developer account ($99/yr) — enroll at developer.apple.com
 - [ ] macOS with Xcode installed
+- [ ] Replace the placeholder contact details in `app/privacy/page.tsx` and deploy so `https://edyonbike.com/privacy` is final
+- [ ] Uncomment and set `NEXT_PUBLIC_MULTIPLAYER_HOST` in `.env.capacitor` (and deploy `party/` with the latest bike skins)
 
 ### Steps
-1. Run `npm run build:mobile` to build and sync
+1. Run `npm run build:mobile` to build and sync (verify Share, Filesystem, and Haptics Swift packages resolve)
 2. Run `npm run cap:ios` to open Xcode
 3. In Xcode:
    - Select your team under Signing & Capabilities → enable Automatic Signing
    - Verify bundle ID is `com.edyonbike.app`
-   - Set deployment target to iOS 15+
-   - Orientation is already locked to landscape
-4. Test on Simulator or physical device
+   - Deployment target is already iOS 15.0, orientation is locked to landscape, and `ITSAppUsesNonExemptEncryption = false` is set in `Info.plist`
+   - Confirm during archive/upload whether a `PrivacyInfo.xcprivacy` manifest is needed or already covered by Capacitor 8 SPM plugins
+4. Test on a physical iPhone (Simulator has no Taptic Engine and cannot validate iOS Web Audio behavior):
+   - Sharpness at 3×, biome music crossfades and voice ducking, silent-switch decision (`game/audioSession.ts`), haptics feel and vibration toggle, native run-card image sharing, and safe-area notch insets
 5. In App Store Connect (appstoreconnect.apple.com):
    - Create a new app listing
    - Fill in: name, description, keywords, category (Games → Action)
    - Add screenshots (6.7" iPhone, 6.5" iPhone, 12.9" iPad at minimum)
    - Set age rating (4+ expected)
-   - **Add a privacy policy URL** (required, even minimal)
-6. In Xcode: Product → Archive → Distribute App → App Store Connect
+   - Set privacy policy URL to `https://edyonbike.com/privacy`
+6. In Xcode: Product → Archive → Distribute App → App Store Connect (run a TestFlight pass first)
 7. Submit for App Review
 
 ---
@@ -85,6 +82,8 @@ The `assets/` directory is set up with the existing 512x512 icon as a placeholde
 ### Prerequisites
 - [ ] Google Play Developer account ($25 one-time) — play.google.com/console
 - [ ] Android Studio installed (or just use the Gradle CLI)
+- [ ] Replace the placeholder contact details in `app/privacy/page.tsx` and deploy `https://edyonbike.com/privacy`
+- [ ] Uncomment and set `NEXT_PUBLIC_MULTIPLAYER_HOST` in `.env.capacitor`
 
 ### Steps
 1. Run `npm run build:mobile` to build and sync
@@ -93,18 +92,19 @@ The `assets/` directory is set up with the existing 512x512 icon as a placeholde
    keytool -genkey -v -keystore edyonbike-release.keystore \
      -alias edyonbike -keyalg RSA -keysize 2048 -validity 10000
    ```
-3. Configure signing in `android/app/build.gradle` (add signingConfigs block)
-4. Build release AAB:
+3. Configure signing in `android/app/build.gradle` (add `signingConfigs` block)
+4. Test on a physical Android device (SDK 36 / Android 16 target enforces edge-to-edge — verify status/nav bar appearance in landscape, haptics feel, native run-card image sharing via FileProvider, and system Back button on `/privacy`)
+5. Build release AAB:
    ```
    cd android && ./gradlew bundleRelease
    ```
-5. In Google Play Console:
+6. In Google Play Console:
    - Create app → fill in name, description, category
    - Complete content rating questionnaire
    - Add screenshots and feature graphic
-   - **Add a privacy policy URL**
+   - Set privacy policy URL to `https://edyonbike.com/privacy`
    - Upload AAB (start with internal testing track, then promote to production)
-6. Submit for review
+7. Submit for review
 
 ---
 

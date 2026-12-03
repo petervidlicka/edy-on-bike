@@ -41,6 +41,11 @@ The PR number after each item says where the detail is.
 - [ ] Voice clips: crash and big-trick lines are not too frequent; "Oof!" is not harsh on the phone speaker (#103)
 - [ ] High-jump line plays on ramp and container launches, not on ordinary double jumps, and is not too chatty (#104)
 
+### Haptics (physical iPhone only; Simulator has no Taptic Engine)
+- [ ] Clean trick landing (medium), big / ×3+ landing (heavy), sketchy landing (light), and big-air launch (light) feel distinct and well-balanced
+- [ ] Crash (error), ambulance revive (success), new personal best (success), bike unlock (success), and mission completion (success) buzz clearly without double-firing
+- [ ] Vibration toggle in HUD / Pause silences haptics immediately and survives an app restart
+
 ### Controls
 - [ ] Swipe tricks: each direction registers; no accidental tricks from a jump tap (#112)
 - [ ] Right-thumb jump does not feel delayed with swipe controls on (#112)
@@ -73,7 +78,9 @@ The PR number after each item says where the detail is.
 Repeat section 2. These are the points most likely to differ:
 
 - [ ] Sound checks from section 2 in the Android WebView (#101)
+- [ ] Haptics checks from section 2 in the app and in Chrome, plus toggle persistence
 - [ ] Sharpness and frame rate on a high-density screen (#96)
+- [ ] Landscape status and navigation bars on Android 15/16 (edge-to-edge under `targetSdkVersion = 36`)
 - [ ] Swipe feel (#112)
 - [ ] Run card image share and invite share (#116, #118, #108)
 - [ ] System back button on the privacy page closes the app. Known; decide if it must be fixed for 1.0 (#114)

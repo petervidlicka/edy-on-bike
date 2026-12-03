@@ -8,22 +8,22 @@ This plan complements [PLAN.md](../../PLAN.md) (Capacitor packaging & store subm
 
 ## Summary Table
 
-| # | Item | Phase | Size | Primary Files |
-|---|---|---|---|---|
-| 01 | HiDPI (`devicePixelRatio`) + virtual viewport scaling | 1 · Mobile Blockers | M | `game/Engine.ts`, `game/Camera.ts` |
-| 02 | iOS Web Audio music routing (fix crossfade & ducking) | 1 · Mobile Blockers | S–M | `game/MusicPlayer.ts`, `game/SoundManager.ts` |
-| 03 | Multiplayer mobile Jump button parity | 1 · Mobile Blockers | XS | `components/HUD.tsx`, `components/MultiplayerGameCanvas.tsx` |
-| 04 | Compact Trick D-pad & optional right-half swipe gestures | 2 · Ergonomics & Juice | M | `components/TrickDpad.tsx`, `hooks/useEngineInput.ts` |
-| 05 | First-run onboarding & diegetic mechanic prompts | 2 · Ergonomics & Juice | S | `components/StartScreen.tsx`, `game/Engine.ts` |
-| 06 | Generate & bundle Edy's voice clips (ElevenLabs) | 1 · Mobile Blockers | S | `scripts/audio/`, `public/voice/` |
-| 07 | Extra landing, ramp & trick sensory juice | 2 · Ergonomics & Juice | S | `game/SoundManager.ts`, `game/rendering/` |
-| 08 | Progression tuning & challenge-based bike unlocks | 3 · Retention & Sharing | S | `game/skins.ts`, `components/UnlockProgress.tsx` |
-| 09 | 3-slot local mini-missions | 3 · Retention & Sharing | M | `game/Missions.ts` (new), `components/HUD.tsx`, `components/GameOverScreen.tsx` |
-| 10 | Shareable multiplayer invite links (`?room=CODE`) | 3 · Retention & Sharing | S–M | `app/multiplayer/page.tsx`, `components/MultiplayerLobby.tsx` |
-| 11 | Shareable run card on Game Over | 3 · Retention & Sharing | S | `components/GameOverScreen.tsx`, `game/rendering/` |
-| 12 | True 1024×1024 full-bleed PNG icon & splash assets | 4 · Store & Launch | S | `assets/`, `public/`, `capacitor.config.ts` |
-| 13 | Generated music (ElevenLabs), compression & Credits modal | 1 · Mobile Blockers (music) / 4 · Store & Launch (credits) | S–M | `scripts/audio/`, `public/music*`, `components/StartScreen.tsx` |
-| 14 | Privacy policy, store media, TestFlight & Play Internal Test | 4 · Store & Launch | S | Hosted URL + App Store Connect / Play Console |
+| # | Item | Phase | Size | Status | Primary Files |
+|---|---|---|---|---|---|
+| 01 | HiDPI (`devicePixelRatio`) + virtual viewport scaling | 1 · Mobile Blockers | M | Shipped (`dev`: #96, #100) | `game/Engine.ts`, `game/Camera.ts`, `game/rendering/` |
+| 02 | iOS Web Audio music routing (fix crossfade & ducking) | 1 · Mobile Blockers | S–M | Shipped (`dev`: #101) | `game/MusicPlayer.ts`, `game/audioSession.ts` |
+| 03 | Multiplayer mobile Jump button parity | 1 · Mobile Blockers | XS | Shipped (`dev`: #94) | `components/JumpButton.tsx`, `components/MultiplayerGameCanvas.tsx` |
+| 04 | Compact Trick D-pad & optional right-half swipe gestures | 2 · Ergonomics & Juice | M | Shipped (`dev`: #102, #112) | `components/TrickDpad.tsx`, `hooks/useEngineInput.ts`, `game/input/` |
+| 05 | First-run onboarding & diegetic mechanic prompts | 2 · Ergonomics & Juice | S | Shipped (`dev`: #109) | `components/StartScreen.tsx`, `hooks/useOnboardingHints.ts`, `game/ApproachHintTrigger.ts` |
+| 06 | Generate & bundle Edy's voice clips (ElevenLabs) | 1 · Mobile Blockers | S | Partial (`dev`: #103, #104); rest parked | `scripts/audio/`, `public/voice/` |
+| 07 | Extra landing, ramp & trick sensory juice | 2 · Ergonomics & Juice | S | Shipped (`dev`: #110, #115) | `game/SoundManager.ts`, `game/rendering/DustRenderer.ts` |
+| 08 | Progression tuning & challenge-based bike unlocks | 3 · Retention & Sharing | S | Score tiers shipped (`dev`: #119); challenges v1.1 | `game/skins.ts`, `components/UnlockProgress.tsx` |
+| 09 | 3-slot local mini-missions | 3 · Retention & Sharing | M | Shipped (`dev`: #111, #113, #117) | `game/Missions.ts`, `hooks/useMissions.ts`, `components/MissionSlots.tsx` |
+| 10 | Shareable multiplayer invite links (`?room=CODE`) | 3 · Retention & Sharing | S–M | Shipped (`dev`: #108) | `lib/inviteLink.ts`, `lib/share.ts`, `components/MultiplayerLobby.tsx` |
+| 11 | Shareable run card on Game Over | 3 · Retention & Sharing | S | Shipped (`dev`: #116, #118) | `lib/runCard.ts`, `lib/renderRunCard.ts`, `components/GameOverShareButton.tsx` |
+| 12 | True 1024×1024 full-bleed PNG icon & splash assets | 4 · Store & Launch | S | Shipped (`dev`: #98) | `assets/`, `public/`, `scripts/icons/` |
+| 13 | Generated music (ElevenLabs), compression & Credits modal | 1 · Blockers / 4 · Store | S–M | Shipped (`dev`: #99, #106, #114) | `scripts/audio/`, `public/music*`, `components/CreditsModal.tsx` |
+| 14 | Privacy policy, haptics QA, release config, TestFlight & Play Internal Test | 4 · Store & Launch | S | In progress (`/privacy`: #107; release config & QA remain) | `app/privacy/page.tsx`, `.env.capacitor`, `ios/`, `android/` |
 
 ---
 
@@ -71,13 +71,11 @@ Fix these before cutting any App Store or Play Store release build.
      * First trick landed: *"Chain tricks to build your multiplier!"*
 
 ### 06 · Generate & Bundle Edy's Voice Clips
-* **Timing:** runs in Phase 1 on the audio track, straight after the generator tools from item #13, since the same scripts and listening rounds serve both.
-* **Problem:** `VoiceManager` and `game/voiceLines.ts` are fully wired, but `public/voice/manifest.json` is currently empty (`{"files": []}`).
-* **Plan:**
-  1. Generate the clips with ElevenLabs, using the generator ported from the Prague Driver project (`scripts/audio/`, see item #13): rider crash noises (a generic set plus faceplant, tree-hang and car-bonk variants), big-trick and combo cheers ("Yeehaa!", chants), and the run start, sketchy landing, revive, biome entry and new best lines.
-  2. Audition a few candidate voices on the same lines first and use the picked one for every clip, so Edy sounds like one person.
-  3. Install the picked takes under the existing clip-set names (`crash-<n>.mp3`, `big-trick-<n>.mp3`, …); no game code changes. Log every clip in `public/voice/CREDITS.md` and run `npm run voice:manifest`.
-  4. Verify ducking works cleanly on iOS once item #02 lands.
+* **Status:** First batch shipped on `dev` (#103, #104): 11 clips across `crash`, `big-trick`, and `big-air` (`cool_older_kid` voice). **Remaining 14 clip sets are parked for post-v1.0** (`VoiceManager` reads `public/voice/manifest.json`, so ungenerated sets stay silent with zero 404s).
+* **Plan (for reference if resumed later):**
+  1. Generate clips with ElevenLabs using `scripts/audio/generate_voice.py` in the picked `cool_older_kid` voice.
+  2. Install picked takes under the existing clip-set names (`crash-<n>.mp3`, `big-trick-<n>.mp3`, …); log every clip in `public/voice/CREDITS.md` and run `npm run voice:manifest`.
+  3. Verify voice ducking cleanly on a real iOS device.
 
 ### 07 · Extra Landing, Ramp & Trick Sensory Juice
 * **Plan:**
@@ -116,27 +114,20 @@ Fix these before cutting any App Store or Play Store release build.
 ## Phase 4 — Store Assets, Audio Compression & Submission Prep
 
 ### 12 · True 1024×1024 Full-Bleed PNG Icon & Splash Assets
-* **Problem:** `assets/icon-only.png`, `assets/icon-foreground.png`, `assets/icon-background.png`, and `public/icon-*.png` are currently 512×512 JPEGs saved with `.png` extensions and pre-rounded white corners. Apple requires a true 1024×1024 full-bleed PNG (no rounded corners, no alpha) and will reject or render white corner artifacts.
-* **Plan:**
-  1. Render a true 1024×1024 full-bleed PNG of new icon artwork from the game's own drawing code (`scripts/icons/`; square canvas, background extending to all edges), plus clean Android adaptive foreground/background layers and a 2732×2732 splash source. Candidates are reviewed on the design canvas before one is installed.
-  2. Replace files in `assets/` and `public/`, then run `npm run cap:assets` and verify outputs in `ios/App/App/Assets.xcassets/` and `android/app/src/main/res/mipmap-*/`.
+* **Status:** Shipped on `dev` (#98). Kept and upscaled the original Gemini-generated icon artwork via `scripts/icons/prepare-original.mjs` into true full-bleed 1024×1024 PNGs (no alpha / rounded white corners), Android adaptive foreground/background layers, and 2732×2732 splash sources; ran `npm run cap:assets` and compressed `public/splash-bg.png`.
 
 ### 13 · Generated Music, Bundle Compression & In-App Credits
-* **Problem:** The 4 music tracks in `public/` total ~19.2 MB (`music.mp3` 5.8 MB, `music-dubai.mp3` 5.8 MB, `music-tokyo.m4a` 5.6 MB, `music-austria.mp3` 2.0 MB), and licensing/attribution needs to be documented before App Store distribution.
-* **Plan:**
-  1. Port the ElevenLabs generators from the Prague Driver project (`tools/audio/generate_music.py`, `generate_sfx.py`, `with_keys.sh`) to `scripts/audio/`. They save numbered takes to a git-ignored folder and install the take the owner picks; the API key comes from 1Password and never touches disk.
-  2. Generate new 90 s tracks for Austria and Tokyo (style-only prompts, no artist or song names) and install the picked takes at 128 kbps. Suburban and Dubai keep their current tracks. All four are level-matched to −14 LUFS so one fixed music volume suits every biome.
-  3. A generated 90 s track is ~1.4 MB and the two kept tracks are re-encoded at 128 kbps (~2.4 MB each), bringing the music from ~19 MB to ~7.3 MB.
-  4. Add a compact **About / Credits** modal accessible from `StartScreen` listing music & voice credits (the credit lines of the two kept tracks; ElevenLabs, generated on a paid plan, for the generated music and voice), controls reference, and a link to the privacy policy.
-  5. Remove untracked source audio files from the local workspace root (`PHENG - TOKYO DRIFT (EDIT).wav`, `austria - Delicate_Case_II_KLICKAUD.mp3`).
+* **Status:** Shipped on `dev` (#99, #106, #114). Austria (`austria_c`) and Tokyo (`tokyo_b`) tracks generated with ElevenLabs at 90 s / 128 kbps; Suburban and Dubai kept and re-encoded at 128 kbps; all four normalised to −14 LUFS (~7.4 MB total, down from ~19.2 MB). Credits modal (`components/CreditsModal.tsx`) shipped with Uppbeat licence codes, ElevenLabs credits, controls reference, and `/privacy` link. Untracked raw source audio files cleaned from the local workspace root.
 
-### 14 · Store Submission, Preview Media & Launch Checklist
+### 14 · Store Submission, Haptics Polish, Preview Media & Launch Checklist
 * Complete Stages 4 & 5 in [PLAN.md](../../PLAN.md):
-  * Publish a minimal Privacy Policy URL (e.g., `/privacy` route on `edyonbike.com` stating what leaderboard/multiplayer data is stored and confirming zero tracking/ads).
-  * Set `NEXT_PUBLIC_MULTIPLAYER_HOST` in `.env.capacitor` before running `npm run build:mobile` so multiplayer is enabled in store builds.
-  * Capture landscape screenshots for iPhone 6.7", 6.5", iPad 12.9", and Google Play + record a 15-second vertical/landscape preview clip showcasing a ramp → combo → grind → funny crash → ambulance rescue.
-  * Ship a short **TestFlight** + **Google Play Internal Testing** pass on real phones (checking Retina sharpness, iOS music crossfade/ducking, haptics, notch insets, and offline replay) before flipping to public release.
-  * Optional post-`v1.0`: Apple Game Center & Google Play Games achievements/leaderboards.
+  * Replace the placeholder contact line in `app/privacy/page.tsx` (`/privacy` route shipped in #107) before release.
+  * Set `NEXT_PUBLIC_MULTIPLAYER_HOST` in `.env.capacitor` before running `npm run build:mobile` so multiplayer is enabled in store builds, and deploy `party/` with the new bike IDs (#119).
+  * **Haptics in v1.0:** Haptics (`@capacitor/haptics` + `navigator.vibrate` in `lib/haptics.ts`, `hooks/useHapticFeedback.ts`, `hooks/useMissions.ts`) are wired for clean/big/sketchy landings, big air launches, crashes, revives, new personal bests, bike unlocks, and mission completions, with a persisted toggle in HUD/Pause. Verify Taptic Engine & Android vibration feel on real devices before cutting the release.
+  * Set up iOS signing & Android release keystore, check Privacy Manifest on archive/upload, and verify Android SDK 36 edge-to-edge / status bar behavior (`ITSAppUsesNonExemptEncryption = false` is already set in `Info.plist`).
+  * Capture landscape screenshots for iPhone 6.7", 6.5", iPad 12.9", and Google Play + record a 15-second preview clip showcasing a ramp → combo → grind → funny crash → ambulance rescue.
+  * Ship a short **TestFlight** + **Google Play Internal Testing** pass on real phones (checking Retina sharpness, iOS music crossfade/ducking, haptics, notch insets, native run-card sharing, and offline replay) before flipping to public release.
+  * Optional post-`v1.0`: Apple Game Center & Google Play Games achievements/leaderboards, challenge-based bike unlocks, and remaining voice clip sets.
 
 ---
 

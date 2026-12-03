@@ -14,6 +14,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import type { Engine } from "@/game/Engine";
 import { MISSIONS_STORAGE_KEY, progressFor, skipMission } from "@/game/Missions";
 import { GameState } from "@/game/types";
+import { haptic } from "@/lib/haptics";
 import type { EngineStats } from "./engineStats";
 import {
   applySkipToResult,
@@ -140,6 +141,7 @@ export function useMissions({ engineRef, stats, gameState, finalScore, paused, t
       if (fresh.length > 0) {
         fresh.forEach((m) => announcedRef.current.add(m.id));
         enqueueToast(fresh.map((m) => m.title));
+        haptic("success");
       }
       if (publish || fresh.length > 0) setProgress(next);
     },

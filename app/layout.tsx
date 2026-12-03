@@ -29,8 +29,23 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://edyonbike.com"),
   title: "Edy on Bike",
-  description: "A BMX side-scroller game",
+  description: "Jump, grind & chain BMX tricks across 4 worlds — solo or head-to-head multiplayer.",
+  openGraph: {
+    title: "Edy on Bike",
+    description: "Jump, grind & chain BMX tricks across 4 worlds — solo or head-to-head multiplayer.",
+    url: "/",
+    siteName: "Edy on Bike",
+    type: "website",
+    images: [{ url: "/icon-512x512.png", width: 512, height: 512, alt: "Edy on Bike" }],
+  },
+  twitter: {
+    card: "summary",
+    title: "Edy on Bike",
+    description: "Jump, grind & chain BMX tricks across 4 worlds — solo or head-to-head multiplayer.",
+    images: ["/icon-512x512.png"],
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",

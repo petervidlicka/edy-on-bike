@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Local `vercel build` output
     ".vercel/**",
+    // Local agent worktrees
+    ".claude/**",
     // Native projects — `cap sync` copies the built web bundle in here
     "android/**",
     "ios/**",

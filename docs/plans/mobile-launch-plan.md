@@ -89,7 +89,7 @@ Fix these before cutting any App Store or Play Store release build.
 ## Phase 3 — Retention & Viral Sharing
 
 ### 08 · Progression Tuning & Challenge-Based Bike Unlocks
-* **Problem:** The 6 bikes in `game/skins.ts` currently top out at score `1050`, which combo chains and grinds reach quickly.
+* **Problem:** The original 6 bikes in `game/skins.ts` topped out at score `1050`, which combo chains and grinds reach quickly. **Status:** 8 bikes now (score tiers `300 / 400 / 550 / 750 / 1050 / 1500 / 2500`, Sunset Cruiser and Glacier added as recolours); challenge-based unlocks are deferred to v1.1.
 * **Plan:**
   1. Add 2–4 additional bikes or higher-tier score milestones (e.g., `1500`, `2500`, `4000`), or mix in challenge unlocks (e.g., *"Reach Night Tokyo"*, *"Land a 5× combo"*, *"Finish a multiplayer race"*).
   2. Leverage the existing `requirement: string` field in `NextUnlock` (`game/skins.ts`), which was already designed for non-score unlocks.

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ScoreGuard, SnapshotClock, TokenBucket, sanitizeIntent, sanitizeName, sanitizeSnapshot } from "./validation";
+import { ScoreGuard, SnapshotClock, TokenBucket, sanitizeIntent, sanitizeName, sanitizeSkinId, sanitizeSnapshot } from "./validation";
+import { SKINS } from "../game/skins";
 import { MAX_NAME_LENGTH } from "../game/multiplayer/protocol";
 import { MAX_BONUS_BURST, MAX_DISTANCE_POINTS_PER_SEC } from "../game/scoreBounds";
 
@@ -80,5 +81,19 @@ describe("sanitizeIntent", () => {
     expect(sanitizeIntent(undefined)).toBeNull();
     expect(sanitizeIntent(1)).toBeNull();
     expect(sanitizeIntent({ intent: "join" })).toBeNull();
+  });
+});
+
+describe("sanitizeSkinId", () => {
+  it("accepts every skin the client ships, including the 1500/2500 tiers", () => {
+    for (const skin of SKINS) expect(sanitizeSkinId(skin.id)).toBe(skin.id);
+    expect(sanitizeSkinId("sunset")).toBe("sunset");
+    expect(sanitizeSkinId("glacier")).toBe("glacier");
+  });
+
+  it("falls back to default for unknown ids from older or hostile clients", () => {
+    expect(sanitizeSkinId("platinum")).toBe("default");
+    expect(sanitizeSkinId(42)).toBe("default");
+    expect(sanitizeSkinId(undefined)).toBe("default");
   });
 });

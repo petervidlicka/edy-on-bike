@@ -6,7 +6,7 @@ The PR number after each item says where the detail is.
 
 **Before you start**
 
-- Merge #119 (two new bikes) so the build under test is complete.
+- Test a build of `dev` that includes #119 (two new bikes), the last feature PR.
 - The debug course (`?obstacles=debug`) and the debug buttons only work on a local `npm run dev`, not on the deployed dev site.
 - The IDKFA cheat unlocks every bike; a run with a cheat is not ranked.
 

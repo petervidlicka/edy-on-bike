@@ -3,7 +3,7 @@ import { buildInviteUrl, parseRoomFromSearch, toRoomCodeInput, urlWithoutRoom } 
 
 describe("buildInviteUrl", () => {
   it("builds the public multiplayer link", () => {
-    expect(buildInviteUrl("K7XM")).toBe("https://edyonbike.com/multiplayer?room=K7XM");
+    expect(buildInviteUrl("K7XM")).toBe("https://play.edyonbike.com/multiplayer?room=K7XM");
   });
   it("refuses codes that are not friend room codes", () => {
     expect(() => buildInviteUrl("")).toThrow();

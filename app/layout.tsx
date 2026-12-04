@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Nunito, Space_Mono, Fredoka } from "next/font/google";
 import "./globals.css";
 import { AnalyticsInit } from "@/components/AnalyticsInit";
+import { PLAY_ORIGIN } from "@/lib/inviteLink";
 
 const nunito = Nunito({
   variable: "--font-nunito",
@@ -30,7 +31,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://edyonbike.com"),
+  metadataBase: new URL(PLAY_ORIGIN),
   title: "Edy on Bike",
   description: "Jump, grind & chain BMX tricks across 4 worlds — solo or head-to-head multiplayer.",
   openGraph: {

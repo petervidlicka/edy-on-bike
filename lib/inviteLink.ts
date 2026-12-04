@@ -1,15 +1,23 @@
 /**
- * Multiplayer invite links: build `https://edyonbike.com/multiplayer?room=CODE` for a
+ * Multiplayer invite links: build `https://play.edyonbike.com/multiplayer?room=CODE` for a
  * friend room, and read a room code back out of a query string. Pure functions so the
  * lobby, the page and the tests share one definition of "a code that is safe to use".
  */
 import { FRIEND_CODE_LENGTH, ROOM_CODE_CHARS, isFriendRoomCode } from "@/game/multiplayer/protocol";
 
 /**
- * Public origin used in shared links. A constant on purpose: `window.location.origin` is
- * `capacitor://localhost` inside the native app, which no friend could open.
+ * Origin of the marketing website. It is the address printed on run cards and the link
+ * shared with them: short, and it introduces the game to someone who has never seen it.
+ * The game itself is not served here (see PLAY_ORIGIN).
  */
 export const SITE_ORIGIN = "https://edyonbike.com";
+
+/**
+ * Origin the game is served from, used for links that must open the game itself (invites).
+ * A constant on purpose: `window.location.origin` is `capacitor://localhost` inside the
+ * native app, which no friend could open.
+ */
+export const PLAY_ORIGIN = "https://play.edyonbike.com";
 
 /** Query parameter that carries the room code on the multiplayer route. */
 export const ROOM_QUERY_PARAM = "room";
@@ -32,11 +40,11 @@ export function toRoomCodeInput(raw: string): string {
  * @param code - A friend room code.
  * @returns The absolute invite URL.
  * @throws If `code` is not a valid friend room code, so a broken link is never handed out.
- * @example buildInviteUrl("K7XM") // "https://edyonbike.com/multiplayer?room=K7XM"
+ * @example buildInviteUrl("K7XM") // "https://play.edyonbike.com/multiplayer?room=K7XM"
  */
 export function buildInviteUrl(code: string): string {
   if (!isFriendRoomCode(code)) throw new Error(`Not a friend room code: ${code}`);
-  return `${SITE_ORIGIN}/multiplayer?${ROOM_QUERY_PARAM}=${code}`;
+  return `${PLAY_ORIGIN}/multiplayer?${ROOM_QUERY_PARAM}=${code}`;
 }
 
 /**

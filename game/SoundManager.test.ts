@@ -3,7 +3,7 @@
  * context after destroy(), and unlockAudio() resuming a context that is not running; plus
  * the trick sound effects (ramp launch, swoosh, landing thump, sketchy scrape).
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { SoundManager } from "./SoundManager";
 
 /** A fake source node (oscillator or noise) that records start/stop calls. */
@@ -263,7 +263,7 @@ describe("SoundManager trick sound effects", () => {
 
 describe("SoundManager audio session", () => {
   let sets: string[];
-  let warn: ReturnType<typeof vi.spyOn>;
+  let warn: MockInstance<typeof console.warn>;
 
   /** Installs a navigator whose audioSession records every assignment of `type`. */
   function stubAudioSession(options: { initial?: string; throws?: boolean } = {}): void {

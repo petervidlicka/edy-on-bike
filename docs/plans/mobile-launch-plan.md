@@ -2,7 +2,7 @@
 
 **Goal:** Take Edy on Bike from `v0.2.0` (4 looping biomes, combos, grinds, funny crashes, haptics, gamepad support, Quick Play multiplayer) to a polished, free-to-play iOS App Store & Google Play `v1.0` launch with zero ads and zero IAP.
 
-This plan complements [PLAN.md](../../PLAN.md) (Capacitor packaging & store submission steps) and builds on the completed [Fun & QoL roadmap](README.md). The split into PRs, their order and who builds each is in [mobile-launch-tasks.md](mobile-launch-tasks.md).
+This plan complements [docs/store/publishing.md](../store/publishing.md) (Capacitor packaging & store submission steps) and builds on the completed [Fun & QoL roadmap](README.md). The split into PRs, their order and who builds each is in [mobile-launch-tasks.md](mobile-launch-tasks.md).
 
 ---
 
@@ -120,7 +120,7 @@ Fix these before cutting any App Store or Play Store release build.
 * **Status:** Shipped on `dev` (#99, #106, #114). Austria (`austria_c`) and Tokyo (`tokyo_b`) tracks generated with ElevenLabs at 90 s / 128 kbps; Suburban and Dubai kept and re-encoded at 128 kbps; all four normalised to −14 LUFS (~7.4 MB total, down from ~19.2 MB). Credits modal (`components/CreditsModal.tsx`) shipped with Uppbeat licence codes, ElevenLabs credits, controls reference, and `/privacy` link. Untracked raw source audio files cleaned from the local workspace root.
 
 ### 14 · Store Submission, Haptics Polish, Preview Media & Launch Checklist
-* Complete Stages 4 & 5 in [PLAN.md](../../PLAN.md):
+* Complete Stages 4 & 5 in [docs/store/publishing.md](../store/publishing.md):
   * Done: the contact line in `app/privacy/page.tsx` is filled in, and the public policy is at `https://edyonbike.com/privacy` (website repo).
   * Set `NEXT_PUBLIC_MULTIPLAYER_HOST` in `.env.capacitor` before running `npm run build:mobile` so multiplayer is enabled in store builds, and deploy `party/` with the new bike IDs (#119).
   * **Haptics in v1.0:** Haptics (`@capacitor/haptics` + `navigator.vibrate` in `lib/haptics.ts`, `hooks/useHapticFeedback.ts`, `hooks/useMissions.ts`) are wired for clean/big/sketchy landings, big air launches, crashes, revives, new personal bests, bike unlocks, and mission completions, with a persisted toggle in HUD/Pause. Verify Taptic Engine & Android vibration feel on real devices before cutting the release.

@@ -1,0 +1,43 @@
+# Weekly dependency PRs against dev (never main), grouped so minor and patch bumps arrive as one
+# PR per ecosystem. Majors come one at a time, since Next, React and Capacitor majors need a look.
+#
+# GitHub reads this file from the default branch (main), and `target-branch` only applies to
+# these scheduled version updates: security-update PRs (from Dependabot alerts) always open
+# against main. Close those and let the fix reach main through dev as usual.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      # eslint-config-next is pinned to the same version as next; split PRs would break the build
+      next:
+        patterns: [next, eslint-config-next]
+      # Capacitor's runtime, platforms, plugins and CLI share one major and must move together
+      capacitor:
+        patterns: ["@capacitor/*"]
+        exclude-patterns: ["@capacitor/assets"]
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Types track the Node runtime (.nvmrc), not the newest Node release
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: npm
+    directory: /party
+    target-branch: dev
+    schedule:
+      interval: weekly
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: monthly

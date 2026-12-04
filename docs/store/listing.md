@@ -21,7 +21,7 @@ haptics, and no ads, purchases, accounts or tracking.
 | Privacy policy URL | https://edyonbike.com/privacy |
 | Marketing / website URL | https://edyonbike.com |
 | Support URL | **Open**: needs a page with a contact address (see [Open items](#open-items)) |
-| Copyright | © 2026 Peter Vidlicka |
+| Copyright | © 2026 Peter Vidlička |
 | Orientation | Landscape only |
 
 ### Description (App Store and Play full description)

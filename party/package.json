@@ -2,20 +2,18 @@
   "name": "edy-on-bike-multiplayer",
   "version": "0.1.0",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE",
   "dependencies": {
     "partyserver": "^0.5.10"
   },
   "devDependencies": {
-    "typescript": "^5.9.3",
-    "wrangler": "^4.170.0"
+    "typescript": "^6.0.3",
+    "wrangler": "^4.171.0"
   },
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "types": "wrangler types",
     "typecheck": "tsc -p ."
-  },
-  "overrides": {
-    "ws": "^8.23.1"
   }
 }

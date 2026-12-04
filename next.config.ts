@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { buildSecurityHeaders } from "./lib/securityHeaders";
 
 const isMobileBuild = process.env.CAPACITOR_BUILD === "1";
 
@@ -10,6 +11,19 @@ const nextConfig: NextConfig = {
   // contain them (the native app calls the hosted API via NEXT_PUBLIC_API_URL),
   // so only the web build picks up the `web.ts` extension.
   pageExtensions: isMobileBuild ? ["tsx", "ts"] : ["web.ts", "tsx", "ts"],
+  // Static exports can't send headers (Capacitor serves the files), so only the web build sets them
+  ...(isMobileBuild
+    ? {}
+    : {
+        async headers() {
+          const securityHeaders = buildSecurityHeaders({
+            isDev: process.env.NODE_ENV === "development",
+            multiplayerHost: process.env.NEXT_PUBLIC_MULTIPLAYER_HOST || undefined,
+            posthogHost: process.env.NEXT_PUBLIC_POSTHOG_HOST || undefined,
+          });
+          return [{ source: "/:path*", headers: securityHeaders }];
+        },
+      }),
   experimental: {
     // Next 16.4 enables Turbopack's persistent build cache by default. On
     // Vercel it read the restored cache from a Next 16.1 build and failed to

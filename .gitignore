@@ -72,3 +72,18 @@ public/music*.tmp
 
 # python bytecode
 __pycache__/
+
+# signing keys and store credentials (the Android release keystore must never be committed)
+*.keystore
+*.jks
+*.p8
+*.p12
+*.mobileprovision
+keystore.properties
+google-services.json
+GoogleService-Info.plist
+
+# editors
+.idea/
+.vscode/*
+!.vscode/extensions.json

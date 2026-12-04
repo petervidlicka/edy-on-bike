@@ -8,9 +8,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { getTopScores, getTotalPlayers, addScore, consumeRun, restoreRun } from "@/lib/leaderboard";
 import { LEADERBOARD_SIZE, validateLeaderboardName } from "@/lib/leaderboardConfig";
 import { maxPlausibleScore, MAX_SCORE } from "@/game/scoreBounds";
+import { SKINS } from "@/game/skins";
 import {
   badRequest, clientIp, corsHeaders, isRateLimited, tooManyRequests, unavailable,
 } from "@/lib/leaderboardApi";
+
+/** Bike names the board may show next to a score (the form sends the skin's display name). */
+const SKIN_NAMES: ReadonlySet<string> = new Set(SKINS.map((skin) => skin.name));
 
 /**
  * CORS preflight for the native apps' JSON POSTs.
@@ -91,7 +95,8 @@ export async function POST(request: NextRequest) {
       return badRequest(cors, "That score doesn't add up for this run.");
     }
 
-    const skinStr = typeof skin === "string" && skin.trim().length <= 30 ? skin.trim() : undefined;
+    // Only real bike names: the board shows this text publicly, outside the name rules
+    const skinStr = typeof skin === "string" && SKIN_NAMES.has(skin.trim()) ? skin.trim() : undefined;
     try {
       await addScore(name, Math.floor(score), skinStr);
     } catch (error) {

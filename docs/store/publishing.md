@@ -68,7 +68,7 @@ Wrap the existing Next.js web game in Capacitor to publish on iOS App Store and 
    - Sharpness at 3×, biome music crossfades and voice ducking, silent-switch decision (`game/audioSession.ts`), haptics feel and vibration toggle, native run-card image sharing, and safe-area notch insets
 5. In App Store Connect (appstoreconnect.apple.com):
    - Create a new app listing
-   - Copy every field from [docs/store/listing.md](docs/store/listing.md) (description, keywords, privacy label, age rating, review notes)
+   - Copy every field from [listing.md](listing.md) (description, keywords, privacy label, age rating, review notes)
    - Fill in: name, description, keywords, category (Games → Action)
    - Add screenshots (6.7" iPhone, 6.5" iPhone, 12.9" iPad at minimum)
    - Set age rating (4+ expected)
@@ -101,7 +101,7 @@ Wrap the existing Next.js web game in Capacitor to publish on iOS App Store and 
    ```
 6. In Google Play Console:
    - Create app → fill in name, description, category
-   - Copy fields, data safety and content-rating answers from [docs/store/listing.md](docs/store/listing.md); feature graphic is `docs/store/play-feature-graphic.png`
+   - Copy fields, data safety and content-rating answers from [listing.md](listing.md); feature graphic is `docs/store/play-feature-graphic.png`
    - Complete content rating questionnaire
    - Add screenshots and feature graphic
    - Set privacy policy URL to `https://edyonbike.com/privacy`

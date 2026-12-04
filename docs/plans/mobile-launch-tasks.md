@@ -32,7 +32,7 @@ Companion to [mobile-launch-plan.md](mobile-launch-plan.md). That file says *wha
 | 4.2 Credits modal | Merged: #114 |
 | Haptics v1.0 polish | Wired on `dev` (landings, big air, crashes, revives, new best, bike unlocks, mission completions); verify Taptic Engine / Android feel on device |
 | 4.3 `chore/release-1.0` | **Remaining** (multiplayer host in `.env.capacitor`, `package.json` `1.0.0`, Worker deploy) |
-| Device QA & store submission | **Remaining** (see [dev-test-checklist.md](dev-test-checklist.md) and [PLAN.md](../../PLAN.md) Stages 4–5) |
+| Device QA & store submission | **Remaining** (see [dev-test-checklist.md](dev-test-checklist.md) and [docs/store/publishing.md](../store/publishing.md) Stages 4–5) |
 
 ---
 
@@ -129,7 +129,7 @@ Prague Driver credits these as "ElevenLabs Terms of Service, generated on a paid
 
 **Loop per PR:** brief → implement → `npx tsc --noEmit`, `npm run lint`, `npm test`, `npm run build` → Opus review → fixes → orchestrator verifies behaviour → PR to `dev` → Peter playtests and merges.
 
-**Rules for every brief:** branch off `dev`; commit as `Peter Vidlicka <peter@yolkstudio.com>` (Vercel blocks other authors); strict TypeScript, named exports, JSDoc on exports per `CLAUDE.md`; pure logic gets a `*.test.ts` next to it; no changes outside the listed files without saying so.
+**Rules for every brief:** branch off `dev`; commit with the repo owner's Git identity (Vercel blocks other authors); strict TypeScript, named exports, JSDoc on exports per `CLAUDE.md`; pure logic gets a `*.test.ts` next to it; no changes outside the listed files without saying so.
 
 **Parallelism:** `Engine.ts` and `GameCanvas.tsx` are shared by most items, so PRs run in lanes by file ownership and at most one code PR per lane is open at a time. Asset-only PRs (generated audio, icons) don't hold a lane.
 
@@ -139,7 +139,7 @@ Prague Driver credits these as "ElevenLabs Terms of Service, generated on a paid
 | B · Audio | `game/MusicPlayer.ts`, `game/SoundManager.ts`, `scripts/audio/`, `public/music*`, `public/voice/` |
 | C · UI | `components/`, `hooks/`, `components/GameCanvas.tsx` |
 | D · Multiplayer | `app/multiplayer/`, `components/Multiplayer*.tsx`, `lib/share.ts` |
-| E · Assets & docs | `assets/`, icons, `app/privacy/`, `.env.capacitor`, `PLAN.md` |
+| E · Assets & docs | `assets/`, icons, `app/privacy/`, `.env.capacitor`, `docs/store/publishing.md` |
 
 ---
 

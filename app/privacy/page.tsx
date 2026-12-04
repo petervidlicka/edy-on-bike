@@ -1,5 +1,7 @@
 /**
- * Plain-language privacy policy at /privacy. Static server component: it reads no
+ * Plain-language privacy policy at /privacy, kept in the game so it opens inside the native
+ * apps. The public copy that the store listings link to is on the website
+ * (https://edyonbike.com/privacy, edy-on-bike-web repo); keep the two in step. Static server component: it reads no
  * storage and makes no requests of its own, so it renders the same for every visitor. It scrolls
  * inside its own container because the game's global CSS locks html/body to the viewport.
  */
@@ -14,8 +16,11 @@ import { text } from "@/components/ui/tokens";
 /** Date shown at the top of the policy; update it whenever the text changes. */
 const LAST_UPDATED = "4 December 2026";
 
-/** Contact line shown in the policy. Replace before release. */
-const CONTACT = "Contact details to be confirmed before release.";
+/** Who runs the game, as named in the policy. */
+const OPERATOR = "Peter Vidlička";
+
+/** Public contact for data questions and leaderboard removal requests. */
+const CONTACT_EMAIL = "hello@edyonbike.com";
 
 /** Same suburban sky as the error screen, so the page matches the rest of the UI. */
 const SKY_GRADIENT = "linear-gradient(#b8c6d4, #d4dce4)";
@@ -125,8 +130,18 @@ export default function PrivacyPage() {
           </p>
 
           <ScreenTitle level="section" as="h2">Removing a leaderboard entry</ScreenTitle>
-          <p style={text.body}>To ask for a leaderboard entry to be removed, use the contact line below.</p>
-          <p style={text.body}>{CONTACT}</p>
+          <p style={text.body}>
+            To have a leaderboard entry removed, or to ask anything else about your data, write to the address
+            below with the nickname it is saved under.
+          </p>
+
+          <ScreenTitle level="section" as="h2">Who runs the game</ScreenTitle>
+          <p style={text.body}>
+            Edy on Bike is made and run by {OPERATOR}, Czech Republic. Contact:{" "}
+            <a href={`mailto:${CONTACT_EMAIL}`} style={{ color: "inherit", fontWeight: 800 }}>
+              {CONTACT_EMAIL}
+            </a>
+          </p>
 
           <Link href="/" style={{ ...glassButtonStyle("secondary"), alignSelf: "center", marginTop: 8 }}>
             Back to the game

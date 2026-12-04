@@ -162,7 +162,7 @@ Full description: the [shared description](#description-app-store-and-play-full-
 | Tags | Action, Arcade, Casual, Racing, Sports (pick up to 5 from Play's list) |
 | Contains ads | No |
 | In-app purchases | No |
-| Contact email | **Open**: same address as the privacy policy |
+| Contact email | hello@edyonbike.com (same address as the privacy policy) |
 | Feature graphic | [`docs/store/play-feature-graphic.png`](play-feature-graphic.png) (1024 × 500, no alpha) |
 | App icon | 512 × 512 PNG: upload `public/icon-512x512.png` |
 
@@ -231,10 +231,9 @@ ramp → combo → grind → biome change → funny crash → ambulance.
 
 ## Open items
 
-1. **Support URL and contact email.** App Store Connect needs a Support URL with a way to reach you, and
-   Play needs a contact email. Both wait on the real contact that replaces the placeholder in
-   `app/privacy/page.tsx` (task 4.3). The simplest option is to use https://edyonbike.com/privacy as the
-   Support URL once it has the contact line.
+1. **Support URL and contact email.** Resolved: the contact is hello@edyonbike.com and the policy at
+   https://edyonbike.com/privacy carries it, so that page can serve as the Support URL. The mailbox (or a
+   forward) must exist before submission.
 2. **Kids / families positioning.** The game is made for a child, but the Apple Kids Category requires a
    parental gate before any link out of the app (the in-app credits link to Uppbeat and the privacy page).
    Recommendation for 1.0: don't opt into the Kids Category; on Play, choose the target age groups honestly,

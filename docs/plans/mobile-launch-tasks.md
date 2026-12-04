@@ -28,10 +28,10 @@ Companion to [mobile-launch-plan.md](mobile-launch-plan.md). That file says *wha
 | 3.5 Challenge unlocks | Deferred to v1.1 |
 | 3.6 Invite links | Merged: #108 |
 | 3.7 Run card (web + native image) | Merged: #116 (card & web share), #118 (native image via `@capacitor/filesystem`) |
-| 4.1 Privacy page | Merged: #107 (placeholder contact still to be replaced in `4.3`) |
+| 4.1 Privacy page | Merged: #107; contact filled in, public copy at `https://edyonbike.com/privacy` |
 | 4.2 Credits modal | Merged: #114 |
 | Haptics v1.0 polish | Wired on `dev` (landings, big air, crashes, revives, new best, bike unlocks, mission completions); verify Taptic Engine / Android feel on device |
-| 4.3 `chore/release-1.0` | **Remaining** (multiplayer host in `.env.capacitor`, real `/privacy` contact, `package.json` `1.0.0`, Worker deploy) |
+| 4.3 `chore/release-1.0` | **Remaining** (multiplayer host in `.env.capacitor`, `package.json` `1.0.0`, Worker deploy) |
 | Device QA & store submission | **Remaining** (see [dev-test-checklist.md](dev-test-checklist.md) and [PLAN.md](../../PLAN.md) Stages 4–5) |
 
 ---

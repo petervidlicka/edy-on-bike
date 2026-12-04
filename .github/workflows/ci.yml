@@ -9,6 +9,10 @@ on:
   push:
     branches: [dev, main]
 
+# Checks only read the code; nothing here needs to write to the repo
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Nunito, Space_Mono, Fredoka } from "next/font/google";
 import "./globals.css";
+import { AnalyticsInit } from "@/components/AnalyticsInit";
 
 const nunito = Nunito({
   variable: "--font-nunito",
@@ -61,6 +62,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className={`${nunito.variable} ${spaceMono.variable} ${fredoka.variable} antialiased bg-zinc-900 text-zinc-100`}>
+        <AnalyticsInit />
         {children}
       </body>
     </html>

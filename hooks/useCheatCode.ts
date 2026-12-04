@@ -2,7 +2,7 @@
  * Classic typed cheat codes (IDKFA, IDDQD) for the single-player screen.
  */
 import { useRef, useEffect } from "react";
-import { isTyping } from "@/lib/dom";
+import { isModalOpen, isTyping } from "@/lib/dom";
 
 /**
  * Calls `onActivate` when `code` is typed anywhere on the page except into a text field,
@@ -15,7 +15,7 @@ export function useCheatCode(code: string, onActivate: () => void): void {
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (isTyping(e.target)) return;
+      if (isTyping(e.target) || isModalOpen()) return;
       bufferRef.current += e.key.toUpperCase();
       if (bufferRef.current.length > code.length) {
         bufferRef.current = bufferRef.current.slice(-code.length);

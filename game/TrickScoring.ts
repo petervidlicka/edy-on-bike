@@ -13,7 +13,7 @@ import {
   GRIND_MIN_MS,
   GRIND_PER_SEC,
 } from "./constants";
-import type { ComboEndReason, GameEvent } from "./events";
+import type { ComboEndReason, GameEvent, TrickPart } from "./events";
 import type { ObstacleInstance, PlayerState, SkinDefinition } from "./types";
 import { createChain, addLink, tickChain, endChain } from "./ComboChain";
 import { createTrickFloatingText, createComboSummaryText } from "./TrickSystem";
@@ -53,7 +53,7 @@ interface GrindState {
  * Chain, grind and combo-feedback state for a run.
  * @example
  * const scoring = new TrickScoring(host);
- * const paid = scoring.award("Backflip", 200); // through the chain multiplier
+ * const paid = scoring.award("Backflip", 200, [{ id: "backflip", count: 1 }]); // through the chain multiplier
  * scoring.tick(dtMs, dt);                       // every running frame
  */
 export class TrickScoring {
@@ -98,9 +98,10 @@ export class TrickScoring {
 
   /**
    * Pays a trick link through the chain.
+   * @param tricks - What was landed, as stable ids for the `trickLanded` event (the label is display only).
    * @returns Points actually paid (after the chain multiplier).
    */
-  award(label: string, bonus: number, sketchy = false): number {
+  award(label: string, bonus: number, tricks: readonly TrickPart[], sketchy = false): number {
     const { host } = this;
     const prevMultiplier = this.chain.multiplier;
     const { multiplier, paid } = addLink(this.chain, bonus);
@@ -108,9 +109,10 @@ export class TrickScoring {
     // Multiplied points, so a climbing combo chain pushes the rider further
     host.boost?.onTrick(paid, sketchy);
     host.sound.playComboStep(this.chain.links);
+    if (sketchy) host.sound.playSketchyLanding();
     const player = host.player();
     host.addFloatingText(createTrickFloatingText(label, paid, player.x, player.y, player.width, sketchy, multiplier));
-    host.emit({ type: "trickLanded", label, points: paid, sketchy, big: bonus >= BIG_TRICK_POINTS, multiplier });
+    host.emit({ type: "trickLanded", label, tricks, points: paid, sketchy, big: bonus >= BIG_TRICK_POINTS, multiplier });
     host.emit({ type: "comboChanged", links: this.chain.links, multiplier });
 
     // A sketchy landing still counts as a link, but it breaks the chain
@@ -177,7 +179,7 @@ export class TrickScoring {
     this.host.sound.stopGrind();
     if (grind.ms < GRIND_MIN_MS) return;
     const base = Math.round(GRIND_BASE + (GRIND_PER_SEC * grind.ms) / 1000);
-    const points = this.award(getGrindLabel(grind.obstacle.type), base);
+    const points = this.award(getGrindLabel(grind.obstacle.type), base, [{ id: "grind", count: 1 }]);
     this.host.emit({ type: "grindEnded", obstacle: grind.obstacle.type, points });
   }
 

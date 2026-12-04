@@ -22,6 +22,8 @@ import { TrickScoring } from "./TrickScoring";
 import { AmbulanceSequence } from "./AmbulanceSequence";
 import { createPlayer, updatePlayer, jumpPlayer, startBackflip, startFrontflip, startSuperman, startNoHander } from "./Player";
 import { BiomeScenery } from "./BiomeScenery";
+import { applyGameEvent, createRunStats, markUnranked } from "./RunStats";
+import type { RunContext, RunStats } from "./RunStats";
 import {
   drawPlayer, drawObstacle, drawFloatingText, drawAmbulance, drawReviveFlash, resolveDisplayFont,
 } from "./rendering";
@@ -29,7 +31,7 @@ import type { FloatingTextStyle } from "./rendering/FloatingTextRenderer";
 import { spawnObstacle, nextSpawnGap, moveObstacle, spawnGapPadding } from "./Obstacle";
 import { DebugCourse } from "./DebugCourse";
 import { checkCollision, checkRideableCollision } from "./Collision";
-import { processRampInteractions, processRidingState } from "./RampPhysics";
+import { isRampLaunch, processRampInteractions, processRidingState } from "./RampPhysics";
 import { SoundManager } from "./SoundManager";
 import { EnvironmentManager } from "./environments";
 import { getSkinById } from "./skins";
@@ -42,9 +44,16 @@ import type { MultiplayerAdapter } from "./multiplayer/MultiplayerAdapter";
 import type { GhostSnapshot } from "./multiplayer/protocol";
 import { drawGhostPlayer } from "./multiplayer/GhostPlayerRenderer";
 import { TrickBoost } from "./multiplayer/TrickBoost";
-import { Camera, MIN_CAMERA_ZOOM, getViewBounds } from "./Camera";
+import { Camera, MIN_CAMERA_ZOOM, getViewBounds, zoomTargetFor } from "./Camera";
+import { BIG_AIR_ZOOM, BigAirTrigger } from "./BigAirTrigger";
 import type { ViewBounds } from "./Camera";
+import { ApproachHintTrigger } from "./ApproachHintTrigger";
 import { drawHeightMarker } from "./rendering/HeightMarker";
+import { drawDustPuffs } from "./rendering/DustRenderer";
+import { DustPuffs, dustStrengthForFall } from "./DustPuffs";
+import { computeBackingSize, quantizeRenderScale, setRenderScale } from "./rendering/resolution";
+import { computeBaseTransform, computeWorldView, PILLARBOX_COLOR } from "./rendering/worldView";
+import type { BaseTransform, WorldView } from "./rendering/worldView";
 
 /** Milliseconds per 60fps frame; converts the capped `dt` into game time for the chain timers. */
 const FRAME_MS = 1000 / 60;
@@ -53,6 +62,10 @@ const GOD_MODE_TEXT = "GOD MODE";
 const GOD_MODE_TEXT_COLOR = "#ff4444";
 const GOD_MODE_TEXT_RISE = -0.8;
 const GOD_MODE_TEXT_Y_RATIO = 0.35;
+
+/** Dust burst strength at takeoff (landings scale with fall speed) and where along the rider it spawns. */
+const DUST_TAKEOFF_STRENGTH = 0.5;
+const DUST_REAR_X_RATIO = 0.3;
 
 /**
  * Why the engine is paused. The loop runs only while no reason is held, so the
@@ -88,6 +101,11 @@ export interface EngineOptions {
    */
   rng?: { random(): number };
   multiplayer?: MultiplayerAdapter;
+  /**
+   * Fetch the first music track as soon as the engine exists. Set it for engines that will
+   * play a run (single-player, multiplayer race), not for an idle backdrop.
+   */
+  prefetchMusic?: boolean;
 }
 
 export class Engine {
@@ -96,6 +114,10 @@ export class Engine {
   private state: GameState = GameState.IDLE;
   private envManager = new EnvironmentManager();
   private player = createPlayer(0, 0);
+  /** Facts about the current run, folded from every emitted event (see `getRunStats`). */
+  /** The debug biome skip was used since the last restart; keeps the run's stats unranked from start(). */
+  private biomeSkipped = false;
+  private runStats: RunStats = createRunStats(this.envManager.getCurrentEnvironment().id, "single");
   /** Parallax layers and weather, including the hand-off between biomes. */
   private scenery = new BiomeScenery(this.envManager.getCurrentEnvironment(), 0, 0, 0);
   private obstacles: ObstacleInstance[] = [];
@@ -120,8 +142,21 @@ export class Engine {
   private readonly getDisplayFont = (): string => (this.displayFont ??= resolveDisplayFont(this.canvas));
   /** Reused for every floating text drawn, instead of a fresh style object per text per frame. */
   private readonly floatingTextStyle: FloatingTextStyle = {};
+  /** Window size in CSS px as last passed to `resize` (NaN until the first call so it always lays out). */
+  private cssW: number = NaN;
+  private cssH: number = NaN;
+  /** How the window maps onto the world (scale, pillarbox bars); see worldView.ts. */
+  private view: WorldView = computeWorldView(0, 0);
+  /** Per-frame base transform in device pixels: world units to backing store, plus pillarbox bars. */
+  private base: BaseTransform = { scaleX: 1, scaleY: 1, offsetX: 0, barPx: 0, pillarboxed: false };
+  /**
+   * World width and height in WORLD UNITS (not CSS px): the fixed 844 x 390 reference view,
+   * grown on the axis the screen has spare. All gameplay, spawning and layout use these.
+   * Names kept from when units were CSS px to keep the diff small.
+   */
   private canvasW: number = 0;
   private canvasH: number = 0;
+  /** y of the road surface in world units (integer, floor of canvasH * GROUND_RATIO). */
   private groundY: number = 0;
   /**
    * The world rectangle the camera can show when fully zoomed out. Spawning, culling and
@@ -133,7 +168,7 @@ export class Engine {
   /** Trick landing hooks, built once; `player` is refreshed each frame since restart/resize replace it. */
   private readonly trickCtx: TrickContext;
   private callbacks: EngineCallbacks;
-  private sound = new SoundManager();
+  private readonly sound: SoundManager;
   /** The ambulance that may follow a crash, with the one-rescue-per-run rule and the IDDQD cheat. */
   private rescue: AmbulanceSequence;
   private skin: SkinDefinition = getSkinById("default");
@@ -146,10 +181,17 @@ export class Engine {
   private multiplayer: MultiplayerAdapter | null = null;
   /** Zooms out for big air so the rider never leaves the screen. Render-only. */
   private camera = new Camera();
+  /** Once-per-run gate for the `obstacleApproaching` onboarding hint. */
+  private approachHints = new ApproachHintTrigger();
+  /** Once-per-jump gate for the `bigAir` event. */
+  private bigAir = new BigAirTrigger();
+  /** Ground dust kicked up at takeoffs and landings (cosmetic; its own Math.random, never the seeded rng). */
+  private dust = new DustPuffs();
   /** Multiplayer only: landed tricks push the rider forward so the leader stands out from the ghosts. */
   private boost: TrickBoost | null = null;
 
   constructor(canvas: HTMLCanvasElement, callbacks: EngineCallbacks, options?: EngineOptions) {
+    this.sound = new SoundManager({ prefetchMusic: options?.prefetchMusic ?? false });
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d")!;
     this.callbacks = callbacks;
@@ -157,12 +199,13 @@ export class Engine {
     this.random = this.rng.random.bind(this.rng);
     if (options?.multiplayer) {
       this.multiplayer = options.multiplayer;
+      this.runStats = createRunStats(this.envManager.getCurrentEnvironment().id, "multiplayer");
       this.boost = new TrickBoost();
     }
     this.trickCtx = {
       player: this.player,
       onCrash: (underRotated) => this.startCrash({ kind: "badLanding", underRotated, surfaceY: this.landingSurfaceY }),
-      onAwardBonus: (label, bonus, sketchy) => this.scoring.award(label, bonus, sketchy),
+      onAwardBonus: (label, bonus, tricks, sketchy) => this.scoring.award(label, bonus, tricks, sketchy),
     };
     // Getters, not values: the player and canvas size are replaced on restart/resize
     this.scoring = new TrickScoring({
@@ -200,32 +243,102 @@ export class Engine {
     this.rafId = requestAnimationFrame(this.loop);
   }
 
+  /**
+   * Re-reads the device pixel ratio and resizes the backing store to match, leaving all
+   * gameplay and scenery state alone. Call it when only the pixel ratio changed (the window
+   * moved to another monitor).
+   */
+  refreshPixelRatio(): void {
+    this.updateBackingStore(this.view);
+    // Resizing the backing store clears it; the loop redraws, but a paused game needs a manual redraw
+    if (this.isPaused()) this.render();
+  }
+
+  /**
+   * Sizes the backing store (device pixels, from the window's CSS size) and records the base
+   * transform: device scale x world scale, plus the pillarbox offset. Assigning width/height
+   * clears the canvas and resets context state, so it only happens on change.
+   */
+  private updateBackingStore(view: WorldView): void {
+    const dpr = typeof window === "undefined" ? 1 : window.devicePixelRatio;
+    const backing = computeBackingSize(this.cssW, this.cssH, dpr);
+    if (this.canvas.width !== backing.width) this.canvas.width = backing.width;
+    if (this.canvas.height !== backing.height) this.canvas.height = backing.height;
+    this.base = computeBaseTransform(view, backing.scaleX, backing.scaleY, backing.width);
+    // Module-level because sprite caches can't reach the Engine; every engine sizes to the window, so they agree.
+    // Caches rasterise per world unit, so the density is device scale x world scale, quantised against resize drags.
+    setRenderScale(quantizeRenderScale(backing.scale * view.scale));
+  }
+
+  /**
+   * Lays the game out for a window size.
+   * @param w - Window width in CSS px (not world units).
+   * @param h - Window height in CSS px (not world units).
+   */
   resize(w: number, h: number): void {
+    // Same CSS size (e.g. a zoom or monitor change that fires resize): refresh pixels only
+    if (w === this.cssW && h === this.cssH) {
+      this.refreshPixelRatio();
+      return;
+    }
+    this.cssW = w;
+    this.cssH = h;
+    const view = computeWorldView(w, h);
+    this.view = view;
+    this.updateBackingStore(view);
+    // Only the backing store/base transform changed (e.g. dragging an ultrawide window): the world itself is identical
+    if (view.worldW === this.canvasW && view.worldH === this.canvasH) {
+      if (this.isPaused()) this.render();
+      return;
+    }
     const prevGroundY = this.groundY;
-    this.canvasW = w;
-    this.canvasH = h;
-    this.groundY = Math.floor(h * GROUND_RATIO);
-    this.canvas.width = w;
-    this.canvas.height = h;
-    this.widestView = getViewBounds(MIN_CAMERA_ZOOM, w, h, this.groundY);
+    this.canvasW = view.worldW;
+    this.canvasH = view.worldH;
+    this.groundY = Math.floor(this.canvasH * GROUND_RATIO);
+    this.widestView = getViewBounds(MIN_CAMERA_ZOOM, this.canvasW, this.canvasH, this.groundY);
     // Rebuilt for the new size; mid-transition it jumps straight to the incoming biome
-    this.scenery.reset(this.envManager.getTargetEnvironment(), w, h, this.groundY);
+    this.scenery.reset(this.envManager.getTargetEnvironment(), this.canvasW, this.canvasH, this.groundY);
     if (this.state === GameState.IDLE) {
-      this.player = createPlayer(this.groundY, w);
+      this.player = createPlayer(this.groundY, this.canvasW);
     } else {
       // Everything standing (or lying) on the road moves with it, so nothing floats or sinks;
       // this includes the crashed rider on the crash and game-over screens
       const dy = this.groundY - prevGroundY;
       this.player.y = Math.min(this.player.y + dy, this.groundY - this.player.height);
       // The rider's home x follows the width (the camera pivots on it); the multiplayer boost sets x each frame
-      if (!this.boost) this.player.x = Math.floor(w * PLAYER_X_RATIO);
+      if (!this.boost) this.player.x = Math.floor(this.canvasW * PLAYER_X_RATIO);
       for (const obs of this.obstacles) obs.y += dy;
       for (const ft of this.floatingTexts) ft.y += dy;
+      this.dust.clear();
       this.rescue.shiftY(dy);
       this.shiftCrashBy(dy);
     }
     // The loop is stopped while paused; setting the canvas size cleared it, so redraw the frozen frame.
     if (this.isPaused()) this.render();
+  }
+
+  /** Where and how the run is played, for the stats reducer (a runStart resets them with this). */
+  private runContext(): RunContext {
+    return { biome: this.envManager.getCurrentEnvironment().id, mode: this.multiplayer ? "multiplayer" : "single" };
+  }
+
+  /**
+   * Resumes a suspended or interrupted audio context and repeats a music start that gave up.
+   * Call it synchronously inside real user gestures (touchend, key press, pause-menu Resume
+   * press): iOS only honours resume() there. A no-op when audio is already running.
+   */
+  unlockAudio(): void {
+    this.sound.unlockAudio();
+  }
+
+  /**
+   * Facts about the current run so far. Valid from `restart()` (an empty run in the starting
+   * biome, so the start screen never shows the previous run) through game over, where it
+   * holds the finished run until the next restart. Deeply read-only; replaced, never mutated,
+   * as events arrive, so hold on to the result only for a moment.
+   */
+  getRunStats(): RunStats {
+    return this.runStats;
   }
 
   start(): void {
@@ -237,6 +350,7 @@ export class Engine {
     this.sound.voice.preload();
     this.callbacks.onStateChange(this.state);
     this.emit({ type: "runStart", ranked: !this.rescue.cheatActive && !this.debugCourse.active });
+    if (this.biomeSkipped) this.runStats = markUnranked(this.runStats);
   }
 
   restart(): void {
@@ -259,8 +373,14 @@ export class Engine {
     this.obstacles = [];
     this.floatingTexts = [];
     this.envManager.reset();
+    this.biomeSkipped = false;
+    const { biome, mode } = this.runContext();
+    this.runStats = createRunStats(biome, mode);
     this.boost?.reset();
     this.camera.reset();
+    this.approachHints.reset();
+    this.bigAir.reset();
+    this.dust.clear();
     this.player = createPlayer(this.groundY, this.canvasW);
     this.scenery.reset(this.envManager.getCurrentEnvironment(), this.canvasW, this.canvasH, this.groundY);
     this.callbacks.onScoreUpdate(0);
@@ -273,6 +393,11 @@ export class Engine {
     if (hadUserPause) this.notifyPauseChange();
   }
 
+  /** Kicks up a dust burst under the rider's rear wheel at the given surface height. */
+  private puffDust(surfaceY: number, strength: number): void {
+    this.dust.spawn(this.player.x + this.player.width * DUST_REAR_X_RATIO, surfaceY, strength);
+  }
+
   jump(): void {
     if (this.state === GameState.IDLE) {
       this.start();
@@ -280,9 +405,12 @@ export class Engine {
     }
     if (this.state === GameState.RUNNING) {
       const prevCount = this.player.jumpCount;
+      const wasOnSurface = this.player.isOnGround || this.player.ridingObstacle !== null;
       jumpPlayer(this.player);
       if (this.player.jumpCount > prevCount) {
         this.sound.playJump(prevCount === 1);
+        if (wasOnSurface) this.puffDust(this.player.y + this.player.height, DUST_TAKEOFF_STRENGTH);
+        if (prevCount === 0 && isRampLaunch(true, this.player)) this.sound.playRampLaunch();
       }
       // Jumping off the top ends the grind right away rather than on the next frame
       if (this.scoring.grinding && !this.player.ridingObstacle) this.scoring.endGrind();
@@ -293,22 +421,22 @@ export class Engine {
 
   backflip(): void {
     if (this.state !== GameState.RUNNING) return;
-    startBackflip(this.player);
+    if (startBackflip(this.player)) this.sound.playTrickSwoosh();
   }
 
   frontflip(): void {
     if (this.state !== GameState.RUNNING) return;
-    startFrontflip(this.player);
+    if (startFrontflip(this.player)) this.sound.playTrickSwoosh();
   }
 
   superman(): void {
     if (this.state !== GameState.RUNNING) return;
-    startSuperman(this.player);
+    if (startSuperman(this.player)) this.sound.playTrickSwoosh();
   }
 
   noHander(): void {
     if (this.state !== GameState.RUNNING) return;
-    startNoHander(this.player);
+    if (startNoHander(this.player)) this.sound.playTrickSwoosh();
   }
 
   /**
@@ -341,6 +469,8 @@ export class Engine {
     // again meanwhile (skipped on the frame it already ran above)
     if (frameState !== GameState.AMBULANCE) this.rescue.driveOut(dt, rawDt);
 
+    // Dust ages in every state (a crash-landing puff finishes) but only scrolls while the world moves
+    this.dust.update(dt, frameState === GameState.RUNNING ? this.speed : 0);
     this.camera.update(rawDt, this.state === GameState.RUNNING ? this.player.y : null, this.groundY);
     this.render();
     this.rafId = requestAnimationFrame(this.loop);
@@ -365,6 +495,7 @@ export class Engine {
     const wasAirborne = !this.player.isOnGround;
     const prevPlayerY = this.player.y;
     const wasBackflipping = this.player.isBackflipping;
+    const prevVelocityY = this.player.velocityY;
     const prevBackflipAngle = this.player.backflipAngle;
     const prevFlipDirection = this.player.flipDirection;
     updatePlayer(this.player, dt, this.groundY, this.speed);
@@ -378,13 +509,21 @@ export class Engine {
     const trickCtx = this.trickCtx;
     trickCtx.player = this.player;
     this.landingSurfaceY = this.groundY;
+    // Spawned after the ramp step below, so a landing on a ramp is painted at the rider's wheels, not the road
+    let groundLandingDust = -1;
 
     // Trick landing checks — unified to support combos (pose + flip simultaneously)
     if (wasAirborne && this.player.isOnGround) {
       const hadFlip = wasBackflipping;
       const hadPose = this.player.activeTrick !== TrickType.NONE;
       this.landingSurfaceY = Math.min(this.groundY, this.player.y + this.player.height);
+      groundLandingDust = dustStrengthForFall(prevVelocityY);
       if (processTrickLanding(trickCtx, hadFlip, hadPose, prevBackflipAngle, prevFlipDirection, FULL_FLIP, FLIP_TOLERANCE, SKETCHY_TOLERANCE)) return;
+      this.sound.playLandThump();
+    }
+
+    if (this.bigAir.update(zoomTargetFor(this.player.y, this.groundY) <= BIG_AIR_ZOOM, this.player.isOnGround)) {
+      this.emit({ type: "bigAir" });
     }
 
     this.scoring.tick(dtMs, dt);
@@ -393,10 +532,17 @@ export class Engine {
     updateFloatingTexts(this.floatingTexts, dt);
 
     this.updateObstacles(dt, widestView);
+    this.emitApproachHints();
 
     // Ramp interaction (before collision checks)
+    const onSurface = this.player.isOnGround || this.player.ridingObstacle !== null;
     processRampInteractions(this.player, this.obstacles, this.groundY, dt);
     processRidingState(this.player);
+    if (groundLandingDust >= 0) this.puffDust(this.player.y + this.player.height, groundLandingDust);
+    if (isRampLaunch(onSurface, this.player)) {
+      this.sound.playRampLaunch();
+      this.puffDust(this.player.y + this.player.height, DUST_TAKEOFF_STRENGTH);
+    }
     this.scoring.updateGrind(dtMs, dt);
 
     // Collision detection
@@ -415,7 +561,9 @@ export class Engine {
           const landFlip = this.player.isBackflipping;
           const landPose = this.player.activeTrick !== TrickType.NONE;
           this.landingSurfaceY = obs.y;
+          this.puffDust(obs.y, dustStrengthForFall(prevVelocityY));
           if (processTrickLanding(trickCtx, landFlip, landPose, this.player.backflipAngle, this.player.flipDirection, FULL_FLIP, FLIP_TOLERANCE, SKETCHY_TOLERANCE)) return;
+          this.sound.playLandThump();
           this.player.ridingObstacle = obs;
           this.player.y = obs.y - this.player.height;
           this.player.velocityY = 0;
@@ -441,6 +589,7 @@ export class Engine {
   private progressBiomes(dt: number, widestView: ViewBounds): void {
     const envResult = this.envManager.update(dt, this.elapsedMs);
     if (envResult.biomeStarted) this.emit({ type: "biomeChanged", biome: envResult.biomeStarted });
+    if (envResult.musicPreload) this.sound.preloadMusic(envResult.musicPreload);
     if (envResult.musicCrossfade) {
       this.sound.crossfadeTo(envResult.musicCrossfade.track, envResult.musicCrossfade.durationMs);
     }
@@ -483,6 +632,17 @@ export class Engine {
     this.callbacks.onScoreUpdate(this.score);
   }
 
+  /** Tells the UI when the first ramp / rideable of the run is close, for the one-time hints. */
+  private emitApproachHints(): void {
+    // Nobody shows the hints in multiplayer or on the debug course; once both fired there is nothing left to find
+    if (this.multiplayer || this.debugCourse.active || this.approachHints.done) return;
+    const riderFront = this.player.x + this.player.width;
+    for (const obs of this.obstacles) {
+      const kind = obs.ramp ? "ramp" : obs.rideable ? "rideable" : null;
+      if (kind && this.approachHints.update(kind, obs.x - riderFront)) this.emit({ type: "obstacleApproaching", kind });
+    }
+  }
+
   /** Moves obstacles, culls the ones left behind and spawns the next one when its gap is covered. */
   private updateObstacles(dt: number, widestView: ViewBounds): void {
     // Move, then compact in place (no per-frame array): keep what is still inside the widest view
@@ -495,6 +655,12 @@ export class Engine {
     }
     obstacles.length = kept;
 
+    // KNOWN multiplayer misalignment (documented, not fixed; changing it would shift the reference phone's
+    // first-obstacle timing, which is the owner's call): spawn x comes from the widest visible edge, which
+    // grows with world width. Rider-to-spawn distance is 4/3 * worldW + 60 (minus rider x rounding):
+    // about 1186 units at 844 wide, about 1308 at 936 wide. Clients with different world widths therefore
+    // meet the same obstacle ~122 units apart (~0.4 s at base speed), and a ghost drawn by x ratio looks that
+    // much early or late relative to obstacles. Before the virtual viewport this was 1400+ units desktop vs phone.
     this.distanceSinceLastObstacle += this.speed * dt;
     const gap = this.debugCourse.active ? this.debugCourse.spawnGap : this.nextObstacleGap;
     if (this.distanceSinceLastObstacle < gap) return;
@@ -610,6 +776,7 @@ export class Engine {
    * who listens.
    */
   private emit(event: GameEvent): void {
+    this.runStats = applyGameEvent(this.runStats, event, this.runContext());
     const cue = voiceCueFor(event);
     if (cue) this.sound.voice.say(cue.event, { variant: cue.variant });
     if (event.type === "trickLanded") {
@@ -623,7 +790,28 @@ export class Engine {
     const palette = this.envManager.getCurrentPalette();
     const biomeFade = this.envManager.getTransitionFade();
     const riderGear = this.envManager.getRiderGear();
-    ctx.clearRect(0, 0, canvasW, canvasH);
+    // Absolute (not relative) so it also recovers from the state reset a canvas resize causes.
+    // Clear the whole backing store (bars included) in device pixels first.
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const { width: devW, height: devH } = this.canvas;
+    ctx.clearRect(0, 0, devW, devH);
+    const { pillarboxed, barPx } = this.base;
+    if (pillarboxed) {
+      // Whole store gets the bar colour, so even when the bars round to 0 px (window barely past
+      // the max aspect) any uncovered sub-pixel sliver is #18181b, the page colour, not transparent.
+      ctx.save();
+      ctx.fillStyle = PILLARBOX_COLOR;
+      ctx.fillRect(0, 0, devW, devH);
+      if (barPx > 0) {
+        // The clip keeps scene overdraw (zoomed-out camera, shake, ghosts) out of the bars
+        ctx.beginPath();
+        ctx.rect(barPx, 0, devW - barPx * 2, devH);
+        ctx.clip();
+      }
+    }
+    // Everything below draws in world units: device scale x world scale, plus the pillarbox offset.
+    // Order: this base, then crash shake, then camera zoom (each applied on top of the last).
+    ctx.setTransform(this.base.scaleX, 0, 0, this.base.scaleY, this.base.offsetX, 0);
 
     const crashing = this.state === GameState.CRASHING;
     if (crashing) {
@@ -643,6 +831,8 @@ export class Engine {
     for (const obs of this.obstacles) {
       drawObstacle(ctx, obs, palette, this.sceneMs);
     }
+
+    drawDustPuffs(ctx, this.dust, palette.road);
 
     // Draw ghost players (multiplayer)
     if (this.multiplayer) {
@@ -693,12 +883,14 @@ export class Engine {
 
     // Combo overlay in screen space, never shaken
     this.scoring.drawOverlay(ctx, canvasW, canvasH, this.state === GameState.RUNNING, this.getDisplayFont);
+    if (pillarboxed) ctx.restore();
   }
 
   private buildSnapshot(): GhostSnapshot {
     const p = this.player;
     return {
       t: performance.now(),
+      // Measured in world units up from the road (same unit on every device, whatever its world height), so heights compare directly between devices
       h: this.groundY - p.y,
       og: p.isOnGround,
       wr: p.wheelRotation,
@@ -711,6 +903,9 @@ export class Engine {
       at: p.activeTrick,
       tp: p.trickProgress,
       s: this.score,
+      // A ratio of this client's world width (844..936); the receiver multiplies by its own width, so a ghost sits at the
+      // same screen fraction. In world units that differs by up to 11% of x (about 18 units at the home x: 0.2*844 vs 0.2*936).
+      // The bigger offset is obstacle timing: see the spawn-distance note in updateObstacles.
       x: p.x / this.canvasW,
     };
   }
@@ -734,6 +929,7 @@ export class Engine {
     this.sound.playUnlock();
   }
   activateIddqd(): void {
+    this.runStats = markUnranked(this.runStats);
     this.rescue.activateCheat(this.state === GameState.CRASHING);
     this.floatingTexts.push({
       text: GOD_MODE_TEXT,
@@ -819,6 +1015,8 @@ export class Engine {
   }
 
   forceNextBiome(): void {
+    this.biomeSkipped = true;
+    this.runStats = markUnranked(this.runStats);
     const result = this.envManager.forceNextBiome();
     if (result.biomeStarted) this.emit({ type: "biomeChanged", biome: result.biomeStarted });
     if (result.musicCrossfade) {

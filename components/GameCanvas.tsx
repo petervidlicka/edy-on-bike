@@ -3,6 +3,7 @@
 import { useRef, useEffect, useCallback, useState } from "react";
 import { GameState, ObstacleType } from "@/game/types";
 import type { GameEvent } from "@/game/events";
+import type { RunStats } from "@/game/RunStats";
 import { getSkinById } from "@/game/skins";
 import { loadSkinState } from "@/game/storage";
 import { StartScreen } from "./StartScreen";
@@ -10,11 +11,17 @@ import { HUD } from "./HUD";
 import { GameOverScreen } from "./GameOverScreen";
 import { PauseMenu } from "./PauseMenu";
 import { UnlockToast } from "./UnlockToast";
+import { OnboardingHint } from "./OnboardingHint";
+import { MissionToast } from "./MissionToast";
+import { MissionSlots } from "./MissionSlots";
 import { DebugControls } from "./DebugControls";
 import { useHapticFeedback } from "@/hooks/useHapticFeedback";
 import { haptic } from "@/lib/haptics";
 import { startRun } from "@/lib/leaderboardClient";
+import { track } from "@/lib/analytics";
 import { useUnlockToast } from "@/hooks/useUnlockToast";
+import { useOnboardingHints } from "@/hooks/useOnboardingHints";
+import { useMissions } from "@/hooks/useMissions";
 
 import { useCheatCode } from "@/hooks/useCheatCode";
 import { useDebugObstaclesFlag } from "@/hooks/useDebugObstaclesFlag";
@@ -46,6 +53,8 @@ export function GameCanvas() {
   // True while the player (or a hidden tab promoted to one) holds a "user" pause
   const [userPaused, setUserPaused] = useState(false);
   const [previousBest, setPreviousBest] = useState(0);
+  // The finished run's stats, for the game-over run card
+  const [runStats, setRunStats] = useState<RunStats | null>(null);
   // ?obstacles=debug flag — off during prerender/hydration, then read from the URL
   const [debugObstacles, toggleDebugObstacles] = useDebugObstaclesFlag();
 
@@ -58,26 +67,51 @@ export function GameCanvas() {
   // Leaderboard ticket for the current run (see startRun); null when the run can't be ranked
   const [runTicket, setRunTicket] = useState<Promise<string | null> | null>(null);
 
+  // One-time hints: off on the debug course (the engine also skips its approach events there)
+  // and while the pause menu is up. userPaused is declared above.
+  const { onGameEvent: hintsOnGameEvent, hint } = useOnboardingHints(gameState, userPaused, !debugObstacles);
+
   const onGameEvent = useCallback((event: GameEvent) => {
     hapticsOnGameEvent(event);
+    hintsOnGameEvent(event);
     // Debug courses and cheat runs still play, they just never reach the public board.
     // The engine decides: it also owns the restart paths (pause menu included) that clear a cheat.
-    if (event.type === "runStart") setRunTicket(event.ranked ? startRun() : null);
-  }, [hapticsOnGameEvent]);
+    if (event.type === "runStart") {
+      setRunTicket(event.ranked ? startRun() : null);
+      track({ name: "game_started", props: { ranked: event.ranked, skin_id: loadSkinState().selectedSkinId } });
+    }
+  }, [hapticsOnGameEvent, hintsOnGameEvent]);
 
   const { engineRef, stats, finalScore, trickFeedback, musicMuted, sfxMuted, toggleMusic, toggleSfx } =
     useGameEngine(canvasRef, {
+      createEngineOptions: () => ({ prefetchMusic: true }),
       onGameOver: (finalScore, engine) => {
         setGameState(GameState.GAME_OVER);
+        const finishedRun = engine.getRunStats();
+        setRunStats(finishedRun);
         // Remember the best from before this run so the unlock bar can animate from it
-        const savedBest = loadSkinState().bestScore;
+        const saved = loadSkinState();
+        const savedBest = saved.bestScore;
         setPreviousBest(savedBest);
         // Same rule as the game-over header's "New personal best!" line
-        if (finalScore > 0 && finalScore >= savedBest) {
+        const newBest = finalScore > 0 && finalScore >= savedBest;
+        if (newBest) {
           haptic("success");
           engine.announce("newBest");
         }
         recordBestScore(finalScore);
+        track({
+          name: "game_over",
+          props: {
+            score: finalScore,
+            ranked: finishedRun.ranked,
+            new_best: newBest,
+            skin_id: saved.selectedSkinId,
+            biomes_reached: finishedRun.biomes.length,
+            crashes: finishedRun.crashes.total,
+            revives: finishedRun.revives,
+          },
+        });
       },
       onStateChange: setGameState,
       onGameEvent,
@@ -85,6 +119,11 @@ export function GameCanvas() {
     });
 
   const unlockToast = useUnlockToast(engineRef, gameState, stats, bestScore, cheatUnlocked);
+
+  // Missions: the mission toast waits while the unlock toast holds the lane
+  const missions = useMissions({
+    engineRef, stats, gameState, finalScore, paused: userPaused, toastHeld: unlockToast !== null,
+  });
 
   // HUD handlers, created once: the HUD and its buttons are memoised on them
   const handleJump = useCallback(() => engineRef.current?.jump(), [engineRef]);
@@ -117,6 +156,18 @@ export function GameCanvas() {
   const handleHome = useCallback(() => {
     engineRef.current?.restart();
   }, [engineRef]);
+
+  // Leaving a run from the pause menu counts its progress: settle before the engine wipes the stats.
+  // (Game over settles itself, so the game-over buttons above stay plain.)
+  const { endRun } = missions;
+  const handlePauseRestart = useCallback(() => {
+    endRun();
+    handleRestart();
+  }, [endRun, handleRestart]);
+  const handlePauseHome = useCallback(() => {
+    endRun();
+    handleHome();
+  }, [endRun, handleHome]);
 
   useEngineInput(engineRef, canvasRef, { allowIdleStart: true, allowPause: true });
 
@@ -179,6 +230,8 @@ export function GameCanvas() {
       )}
 
       <UnlockToast message={unlockToast} />
+      <OnboardingHint message={hint} />
+      <MissionToast message={missions.toast} />
 
       {userPaused && (
         <PauseMenu
@@ -189,6 +242,9 @@ export function GameCanvas() {
           onToggleSfx={toggleSfx}
           vibrationOn={vibrationOn}
           onToggleVibration={toggleVibration}
+          onRestart={handlePauseRestart}
+          onHome={handlePauseHome}
+          missionSlots={<MissionSlots rows={missions.rows} variant="list" />}
         />
       )}
 
@@ -196,10 +252,21 @@ export function GameCanvas() {
         <GameOverScreen
           score={finalScore}
           bestScore={bestScore}
-          skinName={getSkinById(selectedSkinId).name}
+          skin={getSkinById(selectedSkinId)}
+          runStats={runStats}
           previousBest={previousBest}
           cheatUnlocked={cheatUnlocked}
           runTicket={runTicket}
+          renderMissions={({ view, locked }) =>
+            missions.result && (
+              <MissionSlots
+                rows={missions.result.rows}
+                variant={view === "form" ? "oneLine" : "compact"}
+                onSkip={missions.canSkip ? missions.skip : undefined}
+                skipDisabled={locked}
+              />
+            )
+          }
           onRestart={handleRestart}
           onHome={handleHome}
         />

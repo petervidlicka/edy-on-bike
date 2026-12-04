@@ -2,8 +2,10 @@
  * Idle-state overlay: title, bike picker, unlock progress and the way into a run
  * (Start button, Space, gamepad A or a tap on the scene) or into multiplayer.
  */
+import { useState } from "react";
 import Link from "next/link";
 import { SkinId } from "@/game/types";
+import { CreditsModal } from "./CreditsModal";
 import { SkinPicker } from "./SkinPicker";
 import { UnlockProgress } from "./UnlockProgress";
 import { isMultiplayerEnabled } from "@/lib/multiplayerConfig";
@@ -46,6 +48,7 @@ export function StartScreen({
   onStart,
 }: StartScreenProps) {
   const hasGamepad = useGamepadConnected();
+  const [aboutOpen, setAboutOpen] = useState(false);
 
   return (
     <div
@@ -72,7 +75,7 @@ export function StartScreen({
       >
         <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
           <ScreenTitle as="h1">Edy on Bike</ScreenTitle>
-          <p style={text.body}>Jump and double-jump to avoid obstacles</p>
+          <p style={text.body}>Jump, grind &amp; chain tricks across 4 worlds</p>
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -104,8 +107,16 @@ export function StartScreen({
               MULTIPLAYER
             </Link>
           )}
+          <GlassButton
+            variant="quiet"
+            onClick={() => setAboutOpen(true)}
+          >
+            About
+          </GlassButton>
         </div>
       </GlassPanel>
+      {/* Sibling of the panel: inside it, clicks would bubble to the tap-to-start handler */}
+      {aboutOpen && <CreditsModal onClose={() => setAboutOpen(false)} />}
     </div>
   );
 }

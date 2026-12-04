@@ -1,0 +1,421 @@
+{
+  "_comment": "Edy's voice clips, made by scripts/audio/generate_voice.py (format in its docstring). Edy is a kid: every line is playful and excited, never in real distress. The voice was picked by ear from an --audition run; change 'voice' below to switch.",
+  "sfx_model": "eleven_text_to_sound_v3",
+  "speech_model": "eleven_multilingual_v2",
+  "style": "Isolated short vocal clip of a child, close-mic, completely dry with no reverb or echo, no music, no background noise. Playful, excited and family-friendly.",
+  "voice": "cool_older_kid",
+  "voices": {
+    "energetic_boy": {
+      "description": "The speaker is an energetic boy of about 8, bright, bouncy and gleeful.",
+      "voice_id": "REPLACE_WITH_VOICE_ID_FROM_ELEVENLABS_VOICE_LIBRARY"
+    },
+    "cool_older_kid": {
+      "description": "The speaker is a slightly older, confident kid of about 11 with a relaxed, cool, laid-back tone.",
+      "voice_id": "REPLACE_WITH_VOICE_ID_FROM_ELEVENLABS_VOICE_LIBRARY"
+    },
+    "giggly_little_kid": {
+      "description": "The speaker is a giggly, high-pitched young kid of about 6, squeaky and delighted.",
+      "voice_id": "REPLACE_WITH_VOICE_ID_FROM_ELEVENLABS_VOICE_LIBRARY"
+    },
+    "cheerful_girl": {
+      "description": "The speaker is a cheerful, spirited girl of about 9 with a clear, sporty voice.",
+      "voice_id": "REPLACE_WITH_VOICE_ID_FROM_ELEVENLABS_VOICE_LIBRARY"
+    }
+  },
+  "speech_settings": {
+    "stability": 0.4,
+    "similarity_boost": 0.75,
+    "style": 0.5,
+    "speed": 1.05
+  },
+  "audition_lines": [
+    {
+      "id": "yeehaa",
+      "text": "Yeehaa!",
+      "prompt": "A kid whoops a big happy \"Yeehaa!\""
+    },
+    {
+      "id": "ouch",
+      "text": "Ouch!",
+      "prompt": "A kid says a cartoonish \"Ouch!\" with a laugh in the voice"
+    },
+    {
+      "id": "lets-go",
+      "text": "Let's go!",
+      "prompt": "A kid shouts \"Let's go!\" eagerly, ready to ride"
+    }
+  ],
+  "sets": {
+    "run-start": {
+      "target": 3,
+      "takes": 3,
+      "duration": 1.5,
+      "mode": "sfx",
+      "lines": [
+        {
+          "id": "lets-go",
+          "text": "Let's go!",
+          "prompt": "A kid shouts \"Let's go!\" eagerly, ready to ride"
+        },
+        {
+          "id": "here-we-go",
+          "text": "Here we go!",
+          "prompt": "A kid says \"Here we go!\" with bubbly excitement"
+        },
+        {
+          "id": "ready",
+          "text": "Ready, set, go!",
+          "prompt": "A kid happily calls \"Ready, set, go!\""
+        }
+      ]
+    },
+    "clean-trick": {
+      "target": 4,
+      "takes": 3,
+      "duration": 1.5,
+      "mode": "sfx",
+      "lines": [
+        {
+          "id": "woohoo",
+          "text": "Woohoo!",
+          "prompt": "A kid cheers a short, happy \"Woohoo!\""
+        },
+        {
+          "id": "yeah",
+          "text": "Yeah!",
+          "prompt": "A kid exclaims a quick delighted \"Yeah!\""
+        },
+        {
+          "id": "awesome",
+          "text": "Awesome!",
+          "prompt": "A kid says \"Awesome!\" with a proud grin"
+        },
+        {
+          "id": "nice",
+          "text": "Nice one!",
+          "prompt": "A kid says \"Nice one!\" cheerfully"
+        }
+      ]
+    },
+    "big-trick": {
+      "target": 5,
+      "takes": 3,
+      "duration": 1.5,
+      "mode": "sfx",
+      "lines": [
+        {
+          "id": "yeehaa",
+          "text": "Yeehaa!",
+          "prompt": "A kid whoops a big happy \"Yeehaa!\" like a cowboy"
+        },
+        {
+          "id": "woohoo",
+          "text": "Woohoo!",
+          "prompt": "A kid shouts a loud, joyful \"Woohoo!\""
+        },
+        {
+          "id": "whoa-sick",
+          "text": "Whoa, sick!",
+          "prompt": "A kid gasps a thrilled \"Whoa, sick!\""
+        },
+        {
+          "id": "did-you-see",
+          "text": "Did you see that?!",
+          "prompt": "A kid squeals \"Did you see that?!\" in excitement"
+        },
+        {
+          "id": "chant",
+          "text": "Go Edy, go Edy!",
+          "prompt": "A kid chants \"Go Edy, go Edy!\" happily to himself"
+        }
+      ]
+    },
+    "sketchy": {
+      "target": 3,
+      "takes": 3,
+      "duration": 1.5,
+      "mode": "sfx",
+      "lines": [
+        {
+          "id": "whoa-whoa",
+          "text": "Whoa-whoa-whoa!",
+          "prompt": "A kid says a wobbly, comic \"Whoa-whoa-whoa!\" while balancing"
+        },
+        {
+          "id": "phew",
+          "text": "Phew!",
+          "prompt": "A kid lets out a relieved \"Phew!\" with a little laugh"
+        },
+        {
+          "id": "close",
+          "text": "That was close!",
+          "prompt": "A kid says \"That was close!\" with a nervous giggle"
+        }
+      ]
+    },
+    "big-air": {
+      "target": 2,
+      "takes": 3,
+      "duration": 2.0,
+      "mode": "sfx",
+      "lines": [
+        {
+          "id": "whoa-whoa-whoa",
+          "text": "Whoa, whoa, whoooa!",
+          "prompt": "A kid lets out a wobbly, rising \"Whoa, whoa, whoooa!\" as he flies much higher than he expected, a little scared but thrilled, comic"
+        },
+        {
+          "id": "waaah",
+          "text": "Waaaah!",
+          "prompt": "A kid lets out a long, comic, wavering \"Waaaaah!\" like on a rollercoaster drop, nervous but having fun"
+        }
+      ]
+    },
+    "crash": {
+      "target": 4,
+      "takes": 3,
+      "duration": 1.5,
+      "mode": "sfx",
+      "lines": [
+        {
+          "id": "oof",
+          "text": "Oof!",
+          "prompt": "A kid says a short, comic \"Oof!\" after a tumble"
+        },
+        {
+          "id": "ouch",
+          "text": "Ouch!",
+          "prompt": "A kid says a cartoonish \"Ouch!\" with a laugh in the voice"
+        },
+        {
+          "id": "ow-ow-ow",
+          "text": "Ow ow ow!",
+          "prompt": "A kid says a quick, funny \"Ow ow ow!\", not really hurt"
+        },
+        {
+          "id": "oops",
+          "text": "Oops!",
+          "prompt": "A kid says a sheepish \"Oops!\""
+        }
+      ]
+    },
+    "crash-faceplant": {
+      "target": 2,
+      "takes": 3,
+      "duration": 1.5,
+      "mode": "sfx",
+      "lines": [
+        {
+          "id": "mmph",
+          "text": "Mmph!",
+          "prompt": "A kid makes a muffled, comic \"Mmph!\" as if face in the ground"
+        },
+        {
+          "id": "pbbt",
+          "text": "Pbbt, ow!",
+          "prompt": "A kid spits and says a funny \"Pbbt, ow!\""
+        }
+      ]
+    },
+    "crash-tree-hang": {
+      "target": 2,
+      "takes": 3,
+      "duration": 1.5,
+      "mode": "sfx",
+      "lines": [
+        {
+          "id": "help",
+          "text": "Help, I'm stuck!",
+          "prompt": "A kid calls out a playful \"Help, I'm stuck!\" while hanging in a tree"
+        },
+        {
+          "id": "hey",
+          "text": "Heeey, get me down!",
+          "prompt": "A kid calls a comic, drawn-out \"Heeey, get me down!\""
+        }
+      ]
+    },
+    "crash-car-bonk": {
+      "target": 2,
+      "takes": 3,
+      "duration": 1.5,
+      "mode": "sfx",
+      "lines": [
+        {
+          "id": "boing",
+          "text": "Boing!",
+          "prompt": "A kid says a bouncy comic \"Boing!\" after bouncing off a car"
+        },
+        {
+          "id": "bonk",
+          "text": "Bonk!",
+          "prompt": "A kid says a silly \"Bonk!\" with a giggle"
+        }
+      ]
+    },
+    "revive": {
+      "target": 3,
+      "takes": 3,
+      "duration": 1.5,
+      "mode": "sfx",
+      "lines": [
+        {
+          "id": "im-ok",
+          "text": "I'm OK!",
+          "prompt": "A kid says a bright, reassuring \"I'm OK!\""
+        },
+        {
+          "id": "thanks",
+          "text": "Thanks!",
+          "prompt": "A kid says a cheerful \"Thanks!\""
+        },
+        {
+          "id": "back",
+          "text": "I'm back!",
+          "prompt": "A kid says an energetic \"I'm back!\""
+        }
+      ]
+    },
+    "new-best": {
+      "target": 3,
+      "takes": 3,
+      "duration": 1.5,
+      "mode": "sfx",
+      "lines": [
+        {
+          "id": "new-record",
+          "text": "New record!",
+          "prompt": "A kid shouts a thrilled \"New record!\""
+        },
+        {
+          "id": "personal-best",
+          "text": "I beat my best!",
+          "prompt": "A kid cheers \"I beat my best!\" jumping with joy"
+        },
+        {
+          "id": "yes",
+          "text": "Yes! Yes!",
+          "prompt": "A kid cheers \"Yes! Yes!\" with delight"
+        }
+      ]
+    },
+    "skin-unlocked": {
+      "target": 3,
+      "takes": 3,
+      "duration": 1.5,
+      "mode": "sfx",
+      "lines": [
+        {
+          "id": "new-bike",
+          "text": "New bike!",
+          "prompt": "A kid squeals an excited \"New bike!\""
+        },
+        {
+          "id": "cool-bike",
+          "text": "Ooh, cool bike!",
+          "prompt": "A kid says an impressed \"Ooh, cool bike!\""
+        },
+        {
+          "id": "unlocked",
+          "text": "Unlocked!",
+          "prompt": "A kid cheers \"Unlocked!\" happily"
+        }
+      ]
+    },
+    "biome-dubai": {
+      "target": 2,
+      "takes": 3,
+      "duration": 1.5,
+      "mode": "sfx",
+      "lines": [
+        {
+          "id": "dubai",
+          "text": "Dubai!",
+          "prompt": "A kid announces \"Dubai!\" with wonder"
+        },
+        {
+          "id": "so-tall",
+          "text": "Wow, so tall!",
+          "prompt": "A kid says an amazed \"Wow, so tall!\" looking at skyscrapers"
+        }
+      ]
+    },
+    "biome-austria": {
+      "target": 2,
+      "takes": 3,
+      "duration": 1.5,
+      "mode": "sfx",
+      "lines": [
+        {
+          "id": "servus",
+          "text": "Servus, Austria!",
+          "prompt": "A kid cheerfully calls \"Servus, Austria!\""
+        },
+        {
+          "id": "snow",
+          "text": "Snow! Brrr!",
+          "prompt": "A kid says a playful \"Snow! Brrr!\""
+        }
+      ]
+    },
+    "biome-tokyo": {
+      "target": 2,
+      "takes": 3,
+      "duration": 1.5,
+      "mode": "sfx",
+      "lines": [
+        {
+          "id": "konbanwa",
+          "text": "Konbanwa, Tokyo!",
+          "prompt": "A kid cheerfully calls \"Konbanwa, Tokyo!\""
+        },
+        {
+          "id": "neon",
+          "text": "Wow, so many lights!",
+          "prompt": "A kid says an amazed \"Wow, so many lights!\""
+        }
+      ]
+    },
+    "biome-suburban": {
+      "target": 2,
+      "takes": 3,
+      "duration": 1.5,
+      "mode": "sfx",
+      "lines": [
+        {
+          "id": "back-home",
+          "text": "Back home!",
+          "prompt": "A kid says a relaxed, happy \"Back home!\""
+        },
+        {
+          "id": "home-again",
+          "text": "Home sweet home!",
+          "prompt": "A kid says a cheerful \"Home sweet home!\""
+        }
+      ]
+    },
+    "grind": {
+      "target": 3,
+      "takes": 3,
+      "duration": 1.5,
+      "mode": "sfx",
+      "lines": [
+        {
+          "id": "grind",
+          "text": "Grind!",
+          "prompt": "A kid shouts \"Grind!\" as a quick excited cheer"
+        },
+        {
+          "id": "sliding",
+          "text": "Sliiiide!",
+          "prompt": "A kid says a drawn-out playful \"Sliiiide!\""
+        },
+        {
+          "id": "zzzip",
+          "text": "Zzzip!",
+          "prompt": "A kid says a fun \"Zzzip!\" sound with his mouth"
+        }
+      ]
+    }
+  }
+}

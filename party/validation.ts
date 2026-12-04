@@ -102,6 +102,7 @@ export class SnapshotClock {
 const SKIN_IDS: ReadonlySet<string> = new Set(
   Object.keys({
     default: true, racer: true, cowboy: true, royal: true, neon: true, stealth: true,
+    sunset: true, glacier: true,
   } satisfies Record<SkinId, true>),
 );
 

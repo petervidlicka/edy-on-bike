@@ -4,9 +4,10 @@
  * Horizontal bike picker (start screen and multiplayer lobby). Locked bikes show the best
  * score that unlocks them; only unlocked ones can be selected.
  */
-import { useCallback } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SkinId, SkinDefinition } from "@/game/types";
 import { SKINS, isSkinUnlocked } from "@/game/skins";
+import { getHiddenEdges, getScrollLeftToCenter, type HiddenEdges } from "@/lib/scrollEdges";
 import { isGhostClick, markTouchHandled } from "@/lib/dom";
 import { SkinPreview, SKIN_PREVIEW_H, SKIN_PREVIEW_W } from "./SkinPreview";
 import { color, font, radius } from "./ui/tokens";
@@ -55,6 +56,7 @@ function SkinCard({
       onTouchEnd={handleTouchEnd}
       aria-pressed={isSelected}
       aria-disabled={!isUnlocked}
+      data-skin-id={skin.id}
       title={isUnlocked ? skin.name : `${skin.name}: reach a best of ${skin.unlockScore} to unlock`}
       style={{
         display: "flex",
@@ -91,11 +93,13 @@ function SkinCard({
       />
       <span
         style={{
-          fontSize: "0.8rem",
+          // Long names shrink instead of wrapping so every card keeps the same height
+          fontSize: skin.name.length > 11 ? "0.68rem" : "0.8rem",
           fontWeight: 700,
           color: color.ink,
           textAlign: "center",
           lineHeight: 1.2,
+          whiteSpace: "nowrap",
         }}
       >
         {skin.name}
@@ -134,6 +138,35 @@ export function SkinPicker({
   cheatUnlocked,
   onSelectSkin,
 }: SkinPickerProps) {
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState<HiddenEdges>({ start: false, end: false });
+
+  const updateEdges = useCallback(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const next = getHiddenEdges(el.scrollLeft, el.clientWidth, el.scrollWidth);
+    setEdges((prev) => (prev.start === next.start && prev.end === next.end ? prev : next));
+  }, []);
+
+  // Bring the selected card into view by scrolling only this container (scrollIntoView would
+  // also shift the surrounding panel). Instant, so there is no animation on first mount.
+  useLayoutEffect(() => {
+    const el = scrollerRef.current;
+    const card = el?.querySelector<HTMLElement>(`[data-skin-id="${selectedSkinId}"]`);
+    if (!el || !card) return;
+    const cardLeft = card.getBoundingClientRect().left - el.getBoundingClientRect().left + el.scrollLeft;
+    el.scrollLeft = getScrollLeftToCenter(cardLeft, card.offsetWidth, el.clientWidth, el.scrollWidth);
+    updateEdges();
+  }, [selectedSkinId, updateEdges]);
+
+  useEffect(() => {
+    window.addEventListener("resize", updateEdges);
+    return () => window.removeEventListener("resize", updateEdges);
+  }, [updateEdges]);
+
+  const FADE = "24px";
+  const mask = `linear-gradient(to right, ${edges.start ? "transparent" : "#000"}, #000 ${FADE}, #000 calc(100% - ${FADE}), ${edges.end ? "transparent" : "#000"})`;
+
   const handleContainerEvent = useCallback(
     (e: React.MouseEvent | React.TouchEvent) => {
       e.stopPropagation();
@@ -143,6 +176,8 @@ export function SkinPicker({
 
   return (
     <div
+      ref={scrollerRef}
+      onScroll={updateEdges}
       onClick={handleContainerEvent}
       onTouchStart={handleContainerEvent}
       onTouchEnd={handleContainerEvent}
@@ -156,6 +191,9 @@ export function SkinPicker({
         flexShrink: 0,
         pointerEvents: "auto",
         WebkitOverflowScrolling: "touch",
+        // Soft fade on whichever side still has hidden bikes
+        maskImage: mask,
+        WebkitMaskImage: mask,
       }}
     >
       {SKINS.map((skin) => (

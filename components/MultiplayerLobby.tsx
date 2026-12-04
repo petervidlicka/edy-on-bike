@@ -6,7 +6,7 @@
  */
 import { useState, useCallback, useEffect } from "react";
 import {
-  FRIEND_CODE_LENGTH, MAX_NAME_LENGTH, ROOM_CODE_CHARS, isFriendRoomCode,
+  FRIEND_CODE_LENGTH, MAX_NAME_LENGTH, isFriendRoomCode,
 } from "@/game/multiplayer/protocol";
 import type { PlayerInfo } from "@/game/multiplayer/protocol";
 import { SkinId } from "@/game/types";
@@ -17,6 +17,8 @@ import { useSavedSkinState } from "@/hooks/useSavedSkinState";
 import { useSavedPlayerName } from "@/hooks/useSavedPlayerName";
 import { savePlayerName } from "@/game/storage";
 import { getSkinById } from "@/game/skins";
+import { share } from "@/lib/share";
+import { buildInviteUrl, toRoomCodeInput } from "@/lib/inviteLink";
 import { SkinPreview } from "./SkinPreview";
 import { GlassPanel } from "./ui/GlassPanel";
 import { ScreenTitle } from "./ui/ScreenTitle";
@@ -25,6 +27,8 @@ import { badge, color, font, input, radius, text } from "./ui/tokens";
 
 interface MultiplayerLobbyProps {
   roomCode: string | null;
+  /** Code from an invite link; pre-fills "Join with a code" until the player types their own. */
+  initialJoinCode?: string;
   /** Server-assigned id for this client — names aren't unique, so never match on them. */
   localPlayerId: string;
   players: PlayerInfo[];
@@ -46,17 +50,6 @@ interface MultiplayerLobbyProps {
 /** How long "Copied" / "Can't copy" shows before the button reads "Copy code" again. */
 const COPY_FEEDBACK_MS = 2000;
 
-/**
- * Uppercases typed or pasted text and keeps only characters that can appear in a room
- * code, so stray symbols can't reach the socket URL and look-alikes (O/0, I/1) never match.
- */
-function toRoomCodeInput(raw: string): string {
-  return Array.from(raw.toUpperCase())
-    .filter((ch) => ROOM_CODE_CHARS.includes(ch))
-    .join("")
-    .slice(0, FRIEND_CODE_LENGTH);
-}
-
 /** Lays out a labelled field: caps label above its control. */
 const fieldStyle: React.CSSProperties = { display: "flex", flexDirection: "column", gap: 6, minWidth: 0 };
 
@@ -66,6 +59,7 @@ const fieldStyle: React.CSSProperties = { display: "flex", flexDirection: "colum
  */
 export function MultiplayerLobby({
   roomCode,
+  initialJoinCode,
   localPlayerId,
   players,
   error,
@@ -88,14 +82,20 @@ export function MultiplayerLobby({
   // multiplayer isn't a back door to skins the player hasn't earned
   const [skinState, handleSelectSkin] = useSavedSkinState();
   const selectedSkinId: SkinId = skinState.selectedSkinId;
-  const [joinCode, setJoinCode] = useState("");
+  // The invited code can arrive after the first render (the URL is read post-hydration), so it
+  // is the fallback until the player types, like the name above
+  const [typedJoinCode, setJoinCode] = useState<string | null>(null);
+  const joinCode = typedJoinCode ?? initialJoinCode ?? "";
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
+  const [inviteStatus, setInviteStatus] = useState<"idle" | "shared" | "copied" | "failed">("idle");
 
   const localPlayer = players.find((p) => p.id === localPlayerId);
   const isReady = localPlayer?.ready ?? false;
 
   const canStart = !!name.trim() && !connecting;
   const canJoin = canStart && isFriendRoomCode(joinCode);
+  // Arrived through an invite link and the field still holds a valid code: Join is the one next step
+  const inviteActive = !!initialJoinCode && isFriendRoomCode(joinCode);
 
   // Same guards as the buttons' disabled state, so Enter can't send a second request mid-connect
   const handleQuickPlay = useCallback(() => {
@@ -139,6 +139,20 @@ export function MultiplayerLobby({
     );
   }, [roomCode]);
 
+  useEffect(() => {
+    if (inviteStatus === "idle") return;
+    const id = setTimeout(() => setInviteStatus("idle"), COPY_FEEDBACK_MS);
+    return () => clearTimeout(id);
+  }, [inviteStatus]);
+
+  const handleShareInvite = useCallback(() => {
+    if (!roomCode || !isFriendRoomCode(roomCode)) return;
+    share({ title: "Race me in Edy on Bike", text: "Join my race room in Edy on Bike!", url: buildInviteUrl(roomCode) }).then((result) => {
+      // A dismissed share sheet isn't worth a message
+      if (result !== "cancelled") setInviteStatus(result);
+    });
+  }, [roomCode]);
+
   const overlay: React.CSSProperties = {
     position: "fixed",
     inset: 0,
@@ -170,13 +184,19 @@ export function MultiplayerLobby({
                   <CopyIcon />
                   {copyStatus === "copied" ? "Copied" : copyStatus === "failed" ? "Can't copy" : "Copy code"}
                 </GlassButton>
+                {isFriendRoomCode(roomCode) && (
+                  <GlassButton variant="quiet" onClick={handleShareInvite} style={{ alignSelf: "flex-start", padding: "0 4px" }}>
+                    <ShareIcon />
+                    {inviteStatus === "shared" ? "Shared" : inviteStatus === "copied" ? "Link copied" : inviteStatus === "failed" ? "Can't share" : "Share invite link"}
+                  </GlassButton>
+                )}
               </div>
             )}
             <p style={{ ...text.body, fontSize: "0.875rem" }}>
               {players.length < 2
                 ? quickPlay
                   ? "Waiting for the other riders…"
-                  : "Share the code with friends to race them."
+                  : "Share the code or invite link with friends to race them."
                 : everyoneReady
                   ? "Starting…"
                   : "The race starts when everyone is ready."}
@@ -260,7 +280,7 @@ export function MultiplayerLobby({
           </div>
           <div style={{ ...fieldStyle, flex: "1 1 140px" }}>
             <span style={text.label}>Race anyone</span>
-            <GlassButton variant="primary" onClick={handleQuickPlay} disabled={!canStart}>
+            <GlassButton variant={inviteActive ? "secondary" : "primary"} onClick={handleQuickPlay} disabled={!canStart}>
               Quick play
             </GlassButton>
           </div>
@@ -297,12 +317,16 @@ export function MultiplayerLobby({
                   textAlign: "center",
                 }}
               />
-              <GlassButton variant="secondary" onClick={handleJoin} disabled={!canJoin} style={{ padding: "0 18px" }}>
+              <GlassButton variant={inviteActive ? "primary" : "secondary"} onClick={handleJoin} disabled={!canJoin} style={{ padding: "0 18px" }}>
                 Join
               </GlassButton>
             </div>
           </div>
         </div>
+
+        {inviteActive && !name.trim() && (
+          <p style={{ ...text.body, fontSize: "0.875rem", color: color.muted }}>Enter your name to join {joinCode}</p>
+        )}
 
         {connecting && <p style={{ ...text.body, fontSize: "0.875rem", color: color.muted }}>Connecting…</p>}
 
@@ -313,6 +337,16 @@ export function MultiplayerLobby({
         )}
       </GlassPanel>
     </div>
+  );
+}
+
+function ShareIcon() {
+  return (
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7" />
+      <path d="M16 6l-4-4-4 4" />
+      <path d="M12 2v13" />
+    </svg>
   );
 }
 

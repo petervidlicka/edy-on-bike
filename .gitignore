@@ -34,6 +34,10 @@ yarn-error.log*
 .env*
 !.env.capacitor
 !.env.local.example
+!.env.op
+
+# generated audio takes (candidates to listen to; chosen ones are installed into public/)
+/scripts/audio_sources/
 
 # vercel
 .vercel
@@ -61,3 +65,10 @@ pr_review*.md
 party/node_modules
 party/.wrangler
 party/.dev.vars
+
+# half-written audio from an interrupted install (never commit)
+public/voice/*.tmp
+public/music*.tmp
+
+# python bytecode
+__pycache__/

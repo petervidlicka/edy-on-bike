@@ -1,5 +1,6 @@
 import { PlayerState, TrickType } from "./types";
 import { formatMultiplier } from "./ComboChain";
+import type { TrickId, TrickPart } from "./events";
 import type { ComboSummary } from "./ComboChain";
 import {
   BACKFLIP_BONUS,
@@ -42,6 +43,8 @@ export interface TrickCrash {
 export interface TrickLanded {
   crashed: false;
   label: string;
+  /** What was landed, built beside the label from the same inputs so the two cannot disagree. */
+  tricks: readonly TrickPart[];
   bonus: number;
   /** Landed just outside the clean zone: paid with the penalty, and it breaks the chain. */
   sketchy: boolean;
@@ -50,24 +53,51 @@ export interface TrickLanded {
 /** The verdict on a landing; narrow on `crashed` to reach the rest. */
 export type TrickResult = TrickCrash | TrickLanded;
 
-function computeTrickScore(baseName: string, basePoints: number, count: number): { label: string; totalBonus: number } {
-  if (count === 1) return { label: baseName, totalBonus: basePoints };
-  if (count === 2) return { label: `Double ${baseName}`, totalBonus: 2 * basePoints + DOUBLE_CHAIN_BONUS };
-  const prefix = count === 3 ? "Triple" : `${count}x`;
-  return { label: `${prefix} ${baseName}`, totalBonus: count * basePoints + TRIPLE_CHAIN_BONUS };
-}
-
-/** True when a flip of `angle` radians stopped short of its nearest whole turn (or never got a full one). */
-function isUnderRotated(angle: number, fullFlip: number): boolean {
-  const targetFlips = Math.round(angle / fullFlip);
-  return targetFlips < 1 || angle < targetFlips * fullFlip;
-}
+/** Display name of each trick; the one place label text comes from. */
+const TRICK_NAMES: Record<TrickId, string> = {
+  backflip: "Backflip",
+  frontflip: "Frontflip",
+  superman: "Superman",
+  noHander: "No Hander",
+  grind: "Grind",
+};
 
 function countPrefix(count: number): string {
   if (count <= 1) return "";
   if (count === 2) return "Double ";
   if (count === 3) return "Triple ";
   return `${count}x `;
+}
+
+/**
+ * Builds the display label and the structured trick list from the same parts, so the
+ * two can never disagree. Parts are shown in the order given (pose before flip).
+ */
+function describeLanding(tricks: readonly TrickPart[], sketchy: boolean): { label: string; tricks: readonly TrickPart[] } {
+  const label = tricks.map((t) => `${countPrefix(t.count)}${TRICK_NAMES[t.id]}`).join(" ");
+  return { label: sketchy ? `Sketchy ${label}` : label, tricks };
+}
+
+/** Bonus for `count` completions of one trick, with the double/triple chain bonus. */
+function chainedBonus(basePoints: number, count: number): number {
+  if (count === 1) return basePoints;
+  return count * basePoints + (count === 2 ? DOUBLE_CHAIN_BONUS : TRIPLE_CHAIN_BONUS);
+}
+
+/** The stable id of a flip, by spin direction (backward is the positive direction). */
+function flipId(direction: number): TrickId {
+  return direction >= 0 ? "backflip" : "frontflip";
+}
+
+/** The stable id of the active pose trick. */
+function poseId(player: PlayerState): TrickId {
+  return player.activeTrick === TrickType.SUPERMAN ? "superman" : "noHander";
+}
+
+/** True when a flip of `angle` radians stopped short of its nearest whole turn (or never got a full one). */
+function isUnderRotated(angle: number, fullFlip: number): boolean {
+  const targetFlips = Math.round(angle / fullFlip);
+  return targetFlips < 1 || angle < targetFlips * fullFlip;
 }
 
 /** Evaluate a flip-only landing. Returns crash, clean success, or sketchy success.
@@ -77,14 +107,13 @@ export function evaluateFlipLanding(angle: number, direction: number, fullFlip: 
   const targetFlips = Math.round(angle / fullFlip);
   if (targetFlips >= 1) {
     const diff = Math.abs(angle - targetFlips * fullFlip);
-    const baseName = direction >= 0 ? "Backflip" : "Frontflip";
+    const parts = [{ id: flipId(direction), count: targetFlips }];
+    const totalBonus = chainedBonus(BACKFLIP_BONUS, targetFlips);
     if (diff <= tolerance) {
-      const { label, totalBonus } = computeTrickScore(baseName, BACKFLIP_BONUS, targetFlips);
-      return { crashed: false, label, bonus: totalBonus, sketchy: false };
+      return { crashed: false, ...describeLanding(parts, false), bonus: totalBonus, sketchy: false };
     }
     if (diff <= tolerance + sketchyTolerance) {
-      const { label, totalBonus } = computeTrickScore(baseName, BACKFLIP_BONUS, targetFlips);
-      return { crashed: false, label: `Sketchy ${label}`, bonus: Math.round(totalBonus * SKETCHY_PENALTY), sketchy: true };
+      return { crashed: false, ...describeLanding(parts, true), bonus: Math.round(totalBonus * SKETCHY_PENALTY), sketchy: true };
     }
   }
   return { crashed: true, underRotated: isUnderRotated(angle, fullFlip) };
@@ -96,10 +125,9 @@ export function evaluatePoseTrickLanding(player: PlayerState): TrickResult {
 
   if (completions >= 1) {
     const isSuperman = player.activeTrick === TrickType.SUPERMAN;
-    const baseName = isSuperman ? "Superman" : "No Hander";
     const basePoints = isSuperman ? SUPERMAN_BONUS : NO_HANDER_BONUS;
-    const { label, totalBonus } = computeTrickScore(baseName, basePoints, completions);
-    return { crashed: false, label, bonus: totalBonus, sketchy: false };
+    const parts = [{ id: poseId(player), count: completions }];
+    return { crashed: false, ...describeLanding(parts, false), bonus: chainedBonus(basePoints, completions), sketchy: false };
   }
   // Trick started but never completed — crash
   return { crashed: true, underRotated: true };
@@ -128,12 +156,8 @@ export function evaluateComboLanding(
 
   if ((flipClean || flipSketchy) && poseSafe) {
     const isSuperman = player.activeTrick === TrickType.SUPERMAN;
-    const poseName = isSuperman ? "Superman" : "No Hander";
-    const flipName = direction >= 0 ? "Backflip" : "Frontflip";
     const posePoints = isSuperman ? SUPERMAN_BONUS : NO_HANDER_BONUS;
     const effectivePoseCount = Math.max(poseCompletions, 1);
-
-    const comboLabel = `${countPrefix(effectivePoseCount)}${poseName} ${countPrefix(targetFlips)}${flipName}`;
 
     const baseScore = posePoints * effectivePoseCount + BACKFLIP_BONUS * targetFlips;
     const totalTrickCount = effectivePoseCount + targetFlips;
@@ -143,8 +167,8 @@ export function evaluateComboLanding(
     const comboScore = (baseScore + chainBonus) * COMBO_MULTIPLIER;
 
     const finalScore = sketchy ? Math.round(comboScore * SKETCHY_PENALTY) : comboScore;
-    const finalLabel = sketchy ? `Sketchy ${comboLabel}` : comboLabel;
-    return { crashed: false, label: finalLabel, bonus: finalScore, sketchy };
+    const parts = [{ id: poseId(player), count: effectivePoseCount }, { id: flipId(direction), count: targetFlips }];
+    return { crashed: false, ...describeLanding(parts, sketchy), bonus: finalScore, sketchy };
   }
 
   // A flip that was off decides under/over; a flip that was fine means the pose was unfinished
@@ -247,7 +271,7 @@ export interface TrickContext {
   player: PlayerState;
   /** Called on a bad landing; `underRotated` says whether the trick was unfinished rather than overdone. */
   onCrash: (underRotated: boolean) => void;
-  onAwardBonus: (label: string, bonus: number, sketchy: boolean) => void;
+  onAwardBonus: (label: string, bonus: number, tricks: readonly TrickPart[], sketchy: boolean) => void;
 }
 
 /**
@@ -263,7 +287,7 @@ export function settleLanding(ctx: TrickContext, result: TrickResult, reset: (pl
     ctx.onCrash(result.underRotated);
     return true;
   }
-  ctx.onAwardBonus(result.label, result.bonus, result.sketchy);
+  ctx.onAwardBonus(result.label, result.bonus, result.tricks, result.sketchy);
   return false;
 }
 

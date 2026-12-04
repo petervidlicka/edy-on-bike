@@ -24,22 +24,23 @@ function landingCtx() {
 
 describe("evaluateFlipLanding", () => {
   it("lands a clean backflip within tolerance", () => {
-    expect(flip(FULL + FLIP_TOLERANCE * 0.9)).toEqual({ crashed: false, label: "Backflip", bonus: BACKFLIP_BONUS, sketchy: false });
+    expect(flip(FULL + FLIP_TOLERANCE * 0.9)).toEqual({ crashed: false, label: "Backflip", tricks: [{ id: "backflip", count: 1 }], bonus: BACKFLIP_BONUS, sketchy: false });
   });
 
   it("names frontflips by direction", () => {
-    expect(flip(FULL, -1)).toMatchObject({ crashed: false, label: "Frontflip" });
+    expect(flip(FULL, -1)).toMatchObject({ crashed: false, label: "Frontflip", tricks: [{ id: "frontflip", count: 1 }] });
   });
 
   it("pays double and triple flips with the chain bonus", () => {
     expect(flip(FULL * 2)).toMatchObject({ label: "Double Backflip", bonus: 2 * BACKFLIP_BONUS + DOUBLE_CHAIN_BONUS });
+    expect(flip(FULL * 2)).toMatchObject({ tricks: [{ id: "backflip", count: 2 }] });
     expect(flip(FULL * 3)).toMatchObject({ label: "Triple Backflip", bonus: 3 * BACKFLIP_BONUS + TRIPLE_CHAIN_BONUS });
   });
 
   it("lands sketchy just outside the clean zone, with the penalty", () => {
     const result = flip(FULL - FLIP_TOLERANCE - SKETCHY_TOLERANCE / 2);
     expect(result).toEqual({
-      crashed: false, label: "Sketchy Backflip", bonus: Math.round(BACKFLIP_BONUS * SKETCHY_PENALTY), sketchy: true,
+      crashed: false, label: "Sketchy Backflip", tricks: [{ id: "backflip", count: 1 }], bonus: Math.round(BACKFLIP_BONUS * SKETCHY_PENALTY), sketchy: true,
     });
   });
 
@@ -57,7 +58,7 @@ describe("evaluatePoseTrickLanding", () => {
     const player = createPlayer(500, 1000);
     player.activeTrick = TrickType.SUPERMAN;
     player.trickCompletions = 1;
-    expect(evaluatePoseTrickLanding(player)).toEqual({ crashed: false, label: "Superman", bonus: SUPERMAN_BONUS, sketchy: false });
+    expect(evaluatePoseTrickLanding(player)).toEqual({ crashed: false, label: "Superman", tricks: [{ id: "superman", count: 1 }], bonus: SUPERMAN_BONUS, sketchy: false });
   });
 
   it("crashes when the pose never completed", () => {
@@ -76,6 +77,7 @@ describe("evaluateComboLanding", () => {
     expect(result).toEqual({
       crashed: false,
       label: "Superman Backflip",
+      tricks: [{ id: "superman", count: 1 }, { id: "backflip", count: 1 }],
       bonus: (SUPERMAN_BONUS + BACKFLIP_BONUS + DOUBLE_CHAIN_BONUS) * COMBO_MULTIPLIER,
       sketchy: false,
     });
@@ -103,7 +105,7 @@ describe("processTrickLanding", () => {
     ctx.player.backflipAngle = FULL;
     ctx.player.activeTrick = TrickType.SUPERMAN; // not judged: hadPose is false
     expect(land(true, false, FULL)).toBe(false);
-    expect(ctx.onAwardBonus).toHaveBeenCalledWith("Backflip", BACKFLIP_BONUS, false);
+    expect(ctx.onAwardBonus).toHaveBeenCalledWith("Backflip", BACKFLIP_BONUS, [{ id: "backflip", count: 1 }], false);
     expect(ctx.onCrash).not.toHaveBeenCalled();
     expect(ctx.player).toMatchObject({ isBackflipping: false, backflipAngle: 0, activeTrick: TrickType.SUPERMAN });
   });
@@ -133,7 +135,8 @@ describe("processTrickLanding", () => {
     ctx.player.isBackflipping = true;
     expect(land(true, true, FULL)).toBe(false);
     expect(ctx.onAwardBonus).toHaveBeenCalledWith(
-      "Superman Backflip", (SUPERMAN_BONUS + BACKFLIP_BONUS + DOUBLE_CHAIN_BONUS) * COMBO_MULTIPLIER, false,
+      "Superman Backflip", (SUPERMAN_BONUS + BACKFLIP_BONUS + DOUBLE_CHAIN_BONUS) * COMBO_MULTIPLIER,
+      [{ id: "superman", count: 1 }, { id: "backflip", count: 1 }], false,
     );
     expect(ctx.player).toMatchObject({ isBackflipping: false, activeTrick: TrickType.NONE, trickCompletions: 0 });
   });
@@ -141,7 +144,7 @@ describe("processTrickLanding", () => {
   it("flags a sketchy landing to the award", () => {
     const { ctx, land } = landingCtx();
     expect(land(true, false, FULL - FLIP_TOLERANCE - SKETCHY_TOLERANCE / 2)).toBe(false);
-    expect(ctx.onAwardBonus).toHaveBeenCalledWith("Sketchy Backflip", Math.round(BACKFLIP_BONUS * SKETCHY_PENALTY), true);
+    expect(ctx.onAwardBonus).toHaveBeenCalledWith("Sketchy Backflip", Math.round(BACKFLIP_BONUS * SKETCHY_PENALTY), [{ id: "backflip", count: 1 }], true);
   });
 });
 

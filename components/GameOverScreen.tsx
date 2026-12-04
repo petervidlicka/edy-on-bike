@@ -5,12 +5,15 @@
  * fetched immediately, and only a run that would make the board is asked for a name.
  * Views: summary (default) · form (qualifying / manual save) · leaderboard (on request).
  */
-import { useState, useCallback } from "react";
+import { useState, useCallback, type ReactNode } from "react";
 import { LeaderboardForm } from "./LeaderboardForm";
 import { GameOverHeader } from "./GameOverHeader";
 import { GameOverSummary } from "./GameOverSummary";
 import { GameOverLeaderboard } from "./GameOverLeaderboard";
 import { GameOverLinkButton } from "./GameOverLinkButton";
+import { GameOverShareButton } from "./GameOverShareButton";
+import type { RunStats } from "@/game/RunStats";
+import type { SkinDefinition } from "@/game/types";
 import { LEADERBOARD_SIZE, scoreQualifies } from "@/lib/leaderboardConfig";
 import { useGameOverLeaderboard } from "@/hooks/useGameOverLeaderboard";
 import { useInputLockout, GAME_OVER_LOCKOUT_MS } from "@/hooks/useInputLockout";
@@ -20,7 +23,10 @@ import { badgeNeutral, badgeWarn, font } from "./ui/tokens";
 interface GameOverScreenProps {
   score: number;
   bestScore: number;
-  skinName: string;
+  /** The bike ridden: its name goes on the leaderboard entry, its art on the shareable run card. */
+  skin: SkinDefinition;
+  /** The finished run's facts for the run card; null until the engine reports them. */
+  runStats: RunStats | null;
   /** Saved best before this run (for the unlock progress animation). */
   previousBest: number;
   cheatUnlocked: boolean;
@@ -29,6 +35,11 @@ interface GameOverScreenProps {
    * run that can't be ranked (debug course, cheat code): those get no save option.
    */
   runTicket: Promise<string | null> | null;
+  /**
+   * Builds the missions block, composed by the screen. Called for the summary and form views
+   * (the denser form gets a one-line version) with the input lockout, so Skip can respect it.
+   */
+  renderMissions?: (context: { view: "summary" | "form"; locked: boolean }) => ReactNode;
   /** Starts a new run immediately. */
   onRestart: () => void;
   /** Returns to the start screen (bike picker, multiplayer link). */
@@ -43,10 +54,10 @@ const LEADERBOARD_FETCH_GRACE_MS = 1500;
 /**
  * @param props - Run result, saved best, skin info and the restart / home actions.
  * @example
- * <GameOverScreen score={420} bestScore={900} skinName="Racer" runTicket={ticket} onRestart={restart} onHome={home} />
+ * <GameOverScreen score={420} bestScore={900} skin={skin} runStats={runStats} runTicket={ticket} onRestart={restart} onHome={home} />
  */
 export function GameOverScreen({
-  score, bestScore, skinName, previousBest, cheatUnlocked, runTicket, onRestart, onHome,
+  score, bestScore, skin, runStats, previousBest, cheatUnlocked, runTicket, renderMissions, onRestart, onHome,
 }: GameOverScreenProps) {
   const board = useGameOverLeaderboard();
   const lockoutActive = useInputLockout(GAME_OVER_LOCKOUT_MS);
@@ -112,6 +123,8 @@ export function GameOverScreen({
           />
         )}
 
+        {view !== "leaderboard" && renderMissions?.({ view, locked })}
+
         {view === "summary" && (
           <GameOverSummary
             locked={locked}
@@ -127,7 +140,7 @@ export function GameOverScreen({
           <LeaderboardForm
             runTicket={runTicket}
             score={score}
-            skinName={skinName}
+            skinName={skin.name}
             locked={locked}
             onSaved={handleSaved}
             onSavedAndRestart={onRestart}
@@ -139,7 +152,11 @@ export function GameOverScreen({
           <GameOverLeaderboard board={board} saved={saved} locked={locked} onRestart={onRestart} />
         )}
 
-        <GameOverLinkButton onClick={onHome}>Home / change bike</GameOverLinkButton>
+        <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap", justifyContent: "center" }}>
+          {/* Shown in every view: runs that make the board open on the name form, and those are the ones worth sharing */}
+          <GameOverShareButton score={score} bestScore={bestScore} skin={skin} runStats={runStats} locked={locked} />
+          <GameOverLinkButton onClick={onHome}>Home / change bike</GameOverLinkButton>
+        </div>
       </GlassPanel>
     </div>
   );

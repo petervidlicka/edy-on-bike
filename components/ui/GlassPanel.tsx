@@ -2,7 +2,7 @@
  * The frosted panel every menu sits on, so text stays readable over the moving
  * game scene without each screen inventing its own backdrop.
  */
-import type { HTMLAttributes } from "react";
+import type { ComponentProps } from "react";
 import { glassSurface, radius } from "./tokens";
 
 /**
@@ -11,7 +11,7 @@ import { glassSurface, radius } from "./tokens";
  * @example
  * <GlassPanel><ScreenTitle>Game Over</ScreenTitle>…</GlassPanel>
  */
-export function GlassPanel({ style, ...rest }: HTMLAttributes<HTMLDivElement>) {
+export function GlassPanel({ style, ...rest }: ComponentProps<"div">) {
   return (
     <div
       style={{

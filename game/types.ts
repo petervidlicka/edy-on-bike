@@ -176,7 +176,7 @@ export interface BackgroundLayer {
 
 // --- Skin types ---
 
-export type SkinId = "default" | "racer" | "cowboy" | "royal" | "neon" | "stealth";
+export type SkinId = "default" | "racer" | "cowboy" | "royal" | "neon" | "stealth" | "sunset" | "glacier";
 
 export type HelmetStyle = "standard" | "aero" | "cowboy" | "crown" | "cap" | "goggles";
 

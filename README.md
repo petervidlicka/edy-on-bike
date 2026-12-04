@@ -32,7 +32,10 @@ Open [http://localhost:3000](http://localhost:3000) and press **Space** to start
 | `npm test` | Unit tests (Vitest) for the pure modules: combos, tricks, collisions, score bounds, names, multiplayer validation |
 | `cd party && npm run dev` | Local multiplayer server on port 8787 |
 | `npm run build:mobile` | Static export for the native apps (env from `.env.capacitor`) + `cap sync` |
+| `npm run cap:assets` | Generates iOS and Android icon/splash assets from `assets/` |
+| `npm run icons:render` | Regenerates full-bleed source PNGs from the original icon |
 | `npm run voice:manifest` | Regenerates the voice-clip manifest |
+| `npm run audio:check` | Validates music and voice prompts/manifests without calling ElevenLabs |
 
 ## Environment
 

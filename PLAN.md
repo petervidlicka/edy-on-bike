@@ -13,7 +13,7 @@ Wrap the existing Next.js web game in Capacitor to publish on iOS App Store and 
 ## Stage 1: Next.js Static Export — DONE
 
 - [x] Conditional `output: "export"` in `next.config.ts` (triggered by `CAPACITOR_BUILD=1`)
-- [x] `NEXT_PUBLIC_API_URL` env variable — empty for web (relative URLs), set to `https://edyonbike.com` for native builds
+- [x] `NEXT_PUBLIC_API_URL` env variable — empty for web (relative URLs), set to `https://play.edyonbike.com` for native builds
 - [x] Leaderboard API calls use `NEXT_PUBLIC_API_URL` (resolved in `lib/leaderboardClient.ts`)
 - [x] `.env.capacitor` holds the native build-time env vars; `npm run build:mobile` loads it
 
@@ -53,7 +53,7 @@ Wrap the existing Next.js web game in Capacitor to publish on iOS App Store and 
 ### Prerequisites
 - [ ] Apple Developer account ($99/yr) — enroll at developer.apple.com
 - [ ] macOS with Xcode installed
-- [ ] Replace the placeholder contact details in `app/privacy/page.tsx` and deploy so `https://edyonbike.com/privacy` is final
+- [ ] Replace the placeholder contact details in `app/privacy/page.tsx` and deploy so `https://play.edyonbike.com/privacy` is final
 - [ ] Uncomment and set `NEXT_PUBLIC_MULTIPLAYER_HOST` in `.env.capacitor` (and deploy `party/` with the latest bike skins)
 
 ### Steps
@@ -72,7 +72,7 @@ Wrap the existing Next.js web game in Capacitor to publish on iOS App Store and 
    - Fill in: name, description, keywords, category (Games → Action)
    - Add screenshots (6.7" iPhone, 6.5" iPhone, 12.9" iPad at minimum)
    - Set age rating (4+ expected)
-   - Set privacy policy URL to `https://edyonbike.com/privacy`
+   - Set privacy policy URL to `https://play.edyonbike.com/privacy`
 6. In Xcode: Product → Archive → Distribute App → App Store Connect (run a TestFlight pass first)
 7. Submit for App Review
 
@@ -83,7 +83,7 @@ Wrap the existing Next.js web game in Capacitor to publish on iOS App Store and 
 ### Prerequisites
 - [ ] Google Play Developer account ($25 one-time) — play.google.com/console
 - [ ] Android Studio installed (or just use the Gradle CLI)
-- [ ] Replace the placeholder contact details in `app/privacy/page.tsx` and deploy `https://edyonbike.com/privacy`
+- [ ] Replace the placeholder contact details in `app/privacy/page.tsx` and deploy `https://play.edyonbike.com/privacy`
 - [ ] Uncomment and set `NEXT_PUBLIC_MULTIPLAYER_HOST` in `.env.capacitor`
 
 ### Steps
@@ -104,7 +104,7 @@ Wrap the existing Next.js web game in Capacitor to publish on iOS App Store and 
    - Copy fields, data safety and content-rating answers from [docs/store/listing.md](docs/store/listing.md); feature graphic is `docs/store/play-feature-graphic.png`
    - Complete content rating questionnaire
    - Add screenshots and feature graphic
-   - Set privacy policy URL to `https://edyonbike.com/privacy`
+   - Set privacy policy URL to `https://play.edyonbike.com/privacy`
    - Upload AAB (start with internal testing track, then promote to production)
 7. Submit for review
 

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { shareWith, type ShareEnv } from "./share";
 
-const payload = { title: "Race me", url: "https://edyonbike.com/multiplayer?room=K7XM" };
+const payload = { title: "Race me", url: "https://play.edyonbike.com/multiplayer?room=K7XM" };
 
 function env(overrides: Partial<ShareEnv> = {}): ShareEnv {
   return {

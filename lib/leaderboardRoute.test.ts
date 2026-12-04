@@ -146,11 +146,13 @@ describe("POST storage", () => {
     expect(store.addScore).toHaveBeenCalledWith("Edy Rider", 120, "Road Racer");
   });
 
-  it("drops a skin that is missing or too long", async () => {
+  it("drops a skin that is missing, too long or not a real bike", async () => {
     await post({ ...validBody, skin: undefined });
     await post({ ...validBody, skin: "x".repeat(31) });
+    await post({ ...validBody, skin: "visit my site" });
     expect(store.addScore).toHaveBeenNthCalledWith(1, "Edy", 120, undefined);
     expect(store.addScore).toHaveBeenNthCalledWith(2, "Edy", 120, undefined);
+    expect(store.addScore).toHaveBeenNthCalledWith(3, "Edy", 120, undefined);
   });
 
   it("puts the ticket back and answers 503 when storing the score fails", async () => {

@@ -4,6 +4,7 @@
  * otherwise the player types a name and lands on the leaderboard after saving.
  */
 import { useState, useEffect, useCallback, useRef } from "react";
+import posthog from "posthog-js";
 import { GameOverPrimaryButton } from "./GameOverPrimaryButton";
 import { GameOverLinkButton } from "./GameOverLinkButton";
 import { loadPlayerName, savePlayerName } from "@/game/storage";
@@ -70,6 +71,11 @@ export function LeaderboardForm({
         }
         await submitScore({ name: nameToSave, score, skin: skinName, runId });
         savePlayerName(nameToSave);
+        posthog.capture("leaderboard_score_submitted", {
+          score,
+          skin_name: skinName,
+          submission_mode: thenRestart ? "remembered_name" : "entered_name",
+        });
       } catch (err) {
         // Stay on the form so the player can retry, or hit Skip
         console.error("[leaderboard] Saving score failed", err);
@@ -109,6 +115,10 @@ export function LeaderboardForm({
   const handleSkip = () => {
     if (inFlightRef.current || doneRef.current) return;
     doneRef.current = true;
+    posthog.capture("leaderboard_submission_skipped", {
+      score,
+      submission_mode: oneTap ? "remembered_name" : "entered_name",
+    });
     onSkip();
   };
 

@@ -6,6 +6,7 @@
  * and can't rely on the layout's fonts (the UI kit's font stacks fall back to system fonts).
  */
 import { useEffect } from "react";
+import posthog from "posthog-js";
 import { GlassPanel } from "@/components/ui/GlassPanel";
 import { ScreenTitle } from "@/components/ui/ScreenTitle";
 import { GlassButton } from "@/components/ui/GlassButton";
@@ -29,6 +30,7 @@ interface GlobalErrorProps {
  */
 export default function GlobalError({ error, reset }: GlobalErrorProps) {
   useEffect(() => {
+    posthog.captureException(error);
     console.error(error);
   }, [error]);
 

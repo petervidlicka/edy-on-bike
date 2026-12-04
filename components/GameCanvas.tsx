@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useEffect, useCallback, useState } from "react";
+import posthog from "posthog-js";
 import { GameState, ObstacleType } from "@/game/types";
 import type { GameEvent } from "@/game/events";
 import { getSkinById } from "@/game/skins";
@@ -62,8 +63,14 @@ export function GameCanvas() {
     hapticsOnGameEvent(event);
     // Debug courses and cheat runs still play, they just never reach the public board.
     // The engine decides: it also owns the restart paths (pause menu included) that clear a cheat.
-    if (event.type === "runStart") setRunTicket(event.ranked ? startRun() : null);
-  }, [hapticsOnGameEvent]);
+    if (event.type === "runStart") {
+      posthog.capture("single_player_run_started", {
+        ranked: event.ranked,
+        selected_skin_id: selectedSkinId,
+      });
+      setRunTicket(event.ranked ? startRun() : null);
+    }
+  }, [hapticsOnGameEvent, selectedSkinId]);
 
   const { engineRef, stats, finalScore, trickFeedback, musicMuted, sfxMuted, toggleMusic, toggleSfx } =
     useGameEngine(canvasRef, {
@@ -73,10 +80,16 @@ export function GameCanvas() {
         const savedBest = loadSkinState().bestScore;
         setPreviousBest(savedBest);
         // Same rule as the game-over header's "New personal best!" line
-        if (finalScore > 0 && finalScore >= savedBest) {
+        const isNewPersonalBest = finalScore > 0 && finalScore >= savedBest;
+        if (isNewPersonalBest) {
           haptic("success");
           engine.announce("newBest");
         }
+        posthog.capture("single_player_run_completed", {
+          final_score: finalScore,
+          is_new_personal_best: isNewPersonalBest,
+          selected_skin_id: selectedSkinId,
+        });
         recordBestScore(finalScore);
       },
       onStateChange: setGameState,

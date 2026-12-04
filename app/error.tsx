@@ -6,6 +6,7 @@
  * "Application error" page.
  */
 import { useEffect } from "react";
+import posthog from "posthog-js";
 import { GlassPanel } from "@/components/ui/GlassPanel";
 import { ScreenTitle } from "@/components/ui/ScreenTitle";
 import { GlassButton } from "@/components/ui/GlassButton";
@@ -29,6 +30,7 @@ interface GameErrorProps {
  */
 export default function GameError({ error, reset }: GameErrorProps) {
   useEffect(() => {
+    posthog.captureException(error);
     console.error(error);
   }, [error]);
 

@@ -5,6 +5,7 @@
  * skin (same unlocks as single-player), then wait for everyone to ready up.
  */
 import { useState, useCallback, useEffect } from "react";
+import posthog from "posthog-js";
 import {
   FRIEND_CODE_LENGTH, MAX_NAME_LENGTH, ROOM_CODE_CHARS, isFriendRoomCode,
 } from "@/game/multiplayer/protocol";
@@ -100,18 +101,21 @@ export function MultiplayerLobby({
   // Same guards as the buttons' disabled state, so Enter can't send a second request mid-connect
   const handleQuickPlay = useCallback(() => {
     if (!canStart) return;
+    posthog.capture("multiplayer_quick_play_started", { selected_skin_id: selectedSkinId });
     savePlayerName(name.trim());
     onQuickPlay(name.trim(), selectedSkinId);
   }, [canStart, name, selectedSkinId, onQuickPlay]);
 
   const handleCreate = useCallback(() => {
     if (!canStart) return;
+    posthog.capture("multiplayer_room_created", { selected_skin_id: selectedSkinId });
     savePlayerName(name.trim());
     onCreateRoom(name.trim(), selectedSkinId);
   }, [canStart, name, selectedSkinId, onCreateRoom]);
 
   const handleJoin = useCallback(() => {
     if (!canJoin) return;
+    posthog.capture("multiplayer_room_join_requested", { selected_skin_id: selectedSkinId });
     savePlayerName(name.trim());
     onJoinRoom(joinCode.toUpperCase(), name.trim(), selectedSkinId);
   }, [canJoin, name, joinCode, selectedSkinId, onJoinRoom]);
@@ -131,7 +135,10 @@ export function MultiplayerLobby({
       return;
     }
     navigator.clipboard.writeText(roomCode).then(
-      () => setCopyStatus("copied"),
+      () => {
+        posthog.capture("multiplayer_room_code_copied");
+        setCopyStatus("copied");
+      },
       (err: unknown) => {
         console.warn("[lobby] Copying the room code failed", err);
         setCopyStatus("failed");

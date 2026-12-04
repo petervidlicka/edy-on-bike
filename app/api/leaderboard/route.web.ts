@@ -4,7 +4,8 @@
  * A score must carry the ticket from POST /api/leaderboard/run (issued when the run
  * started), which bounds it by how long the run lasted and makes it single-use.
  */
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
+import { flushPostHogLogs, logPostHogInfo } from "@/instrumentation";
 import { getTopScores, getTotalPlayers, addScore, consumeRun, restoreRun } from "@/lib/leaderboard";
 import { LEADERBOARD_SIZE, validateLeaderboardName } from "@/lib/leaderboardConfig";
 import { maxPlausibleScore, MAX_SCORE } from "@/game/scoreBounds";
@@ -37,6 +38,12 @@ export async function GET(request: NextRequest) {
       getTopScores(LEADERBOARD_SIZE),
       getTotalPlayers(),
     ]);
+    logPostHogInfo("Leaderboard read completed", {
+      operation: "leaderboard_read",
+      score_count: scores.length,
+      total_players: totalPlayers,
+    });
+    after(flushPostHogLogs);
     return NextResponse.json({ scores, totalPlayers }, { headers: cors });
   } catch (error) {
     return unavailable(cors, error, "GET");
@@ -102,6 +109,11 @@ export async function POST(request: NextRequest) {
       throw error;
     }
 
+    logPostHogInfo("Leaderboard score saved", {
+      operation: "leaderboard_score_submission",
+      status: "saved",
+    });
+    after(flushPostHogLogs);
     return NextResponse.json({ ok: true }, { headers: cors });
   } catch (error) {
     return unavailable(cors, error, "POST");

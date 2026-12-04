@@ -7,6 +7,7 @@
  * `unlockAllSkins`) so subscribed components re-render with the new state.
  */
 import { useSyncExternalStore } from "react";
+import { track } from "@/lib/analytics";
 import type { SkinId, SkinUnlockState } from "@/game/types";
 import {
   DEFAULT_SKIN_STATE,
@@ -55,6 +56,7 @@ function getServerSnapshot(): SkinUnlockState {
 function chooseSkin(id: SkinId): void {
   selectSkin(id);
   notify();
+  track({ name: "bike_selected", props: { skin_id: id } });
 }
 
 /**

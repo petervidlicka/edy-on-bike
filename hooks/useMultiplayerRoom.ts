@@ -15,6 +15,7 @@ import { MultiplayerAdapter } from "@/game/multiplayer/MultiplayerAdapter";
 import { INITIAL_ROOM_STATE, roomReducer } from "@/game/multiplayer/roomReducer";
 import { parseServerMessage } from "@/game/multiplayer/parseServerMessage";
 import { MULTIPLAYER_HOST, roomUrl } from "@/lib/multiplayerConfig";
+import { track } from "@/lib/analytics";
 import { useMatchmaker } from "./useMatchmaker";
 
 export type { QuickPlayQueue } from "./useMatchmaker";
@@ -142,6 +143,7 @@ export function useMultiplayerRoom() {
             myId = msg.playerId;
             cancelSearch(); // the quick-play waiting screen is done
             startAdapter(msg.players);
+            track({ name: "multiplayer_joined", props: { mode: intent } });
             break;
           case "match_failed":
             // A matched rider never showed up — quietly go back to searching

@@ -18,6 +18,7 @@ import { DebugControls } from "./DebugControls";
 import { useHapticFeedback } from "@/hooks/useHapticFeedback";
 import { haptic } from "@/lib/haptics";
 import { startRun } from "@/lib/leaderboardClient";
+import { track } from "@/lib/analytics";
 import { useUnlockToast } from "@/hooks/useUnlockToast";
 import { useOnboardingHints } from "@/hooks/useOnboardingHints";
 import { useMissions } from "@/hooks/useMissions";
@@ -75,7 +76,10 @@ export function GameCanvas() {
     hintsOnGameEvent(event);
     // Debug courses and cheat runs still play, they just never reach the public board.
     // The engine decides: it also owns the restart paths (pause menu included) that clear a cheat.
-    if (event.type === "runStart") setRunTicket(event.ranked ? startRun() : null);
+    if (event.type === "runStart") {
+      setRunTicket(event.ranked ? startRun() : null);
+      track({ name: "game_started", props: { ranked: event.ranked, skin_id: loadSkinState().selectedSkinId } });
+    }
   }, [hapticsOnGameEvent, hintsOnGameEvent]);
 
   const { engineRef, stats, finalScore, trickFeedback, musicMuted, sfxMuted, toggleMusic, toggleSfx } =
@@ -83,16 +87,31 @@ export function GameCanvas() {
       createEngineOptions: () => ({ prefetchMusic: true }),
       onGameOver: (finalScore, engine) => {
         setGameState(GameState.GAME_OVER);
-        setRunStats(engine.getRunStats());
+        const finishedRun = engine.getRunStats();
+        setRunStats(finishedRun);
         // Remember the best from before this run so the unlock bar can animate from it
-        const savedBest = loadSkinState().bestScore;
+        const saved = loadSkinState();
+        const savedBest = saved.bestScore;
         setPreviousBest(savedBest);
         // Same rule as the game-over header's "New personal best!" line
-        if (finalScore > 0 && finalScore >= savedBest) {
+        const newBest = finalScore > 0 && finalScore >= savedBest;
+        if (newBest) {
           haptic("success");
           engine.announce("newBest");
         }
         recordBestScore(finalScore);
+        track({
+          name: "game_over",
+          props: {
+            score: finalScore,
+            ranked: finishedRun.ranked,
+            new_best: newBest,
+            skin_id: saved.selectedSkinId,
+            biomes_reached: finishedRun.biomes.length,
+            crashes: finishedRun.crashes.total,
+            revives: finishedRun.revives,
+          },
+        });
       },
       onStateChange: setGameState,
       onGameEvent,

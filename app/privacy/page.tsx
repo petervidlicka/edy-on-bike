@@ -1,6 +1,6 @@
 /**
  * Plain-language privacy policy at /privacy. Static server component: it reads no
- * storage and makes no requests, so it renders the same for every visitor. It scrolls
+ * storage and makes no requests of its own, so it renders the same for every visitor. It scrolls
  * inside its own container because the game's global CSS locks html/body to the viewport.
  */
 import type { CSSProperties } from "react";
@@ -12,7 +12,7 @@ import { glassButtonStyle } from "@/components/ui/GlassButton";
 import { text } from "@/components/ui/tokens";
 
 /** Date shown at the top of the policy; update it whenever the text changes. */
-const LAST_UPDATED = "2 December 2026";
+const LAST_UPDATED = "4 December 2026";
 
 /** Contact line shown in the policy. Replace before release. */
 const CONTACT = "Contact details to be confirmed before release.";
@@ -68,8 +68,9 @@ export default function PrivacyPage() {
           <p style={text.label}>Last updated: {LAST_UPDATED}</p>
 
           <p style={text.body}>
-            Edy on Bike is a free game with no ads, no analytics, no tracking, no in-app purchases and no
-            accounts. We don&apos;t use advertising or tracking tools. Here is what is stored, and where.
+            Edy on Bike is a free game with no ads, no in-app purchases and no accounts. We don&apos;t use
+            advertising tools or track you across other apps and websites. We do count, anonymously, how many
+            people play (see Usage statistics below). Here is what is stored, and where.
           </p>
 
           <ScreenTitle level="section" as="h2">On your device</ScreenTitle>
@@ -96,6 +97,19 @@ export default function PrivacyPage() {
             In a multiplayer room, your nickname, bike, rider position and score are sent to the game server and
             shown to the other players in that room. Rooms are temporary. The server keeps room state only in
             memory while players are connected, and nothing from a room is saved after it closes.
+          </p>
+
+          <ScreenTitle level="section" as="h2">Usage statistics</ScreenTitle>
+          <p style={text.body}>
+            To see how many people play, the game sends anonymous gameplay events to PostHog, an analytics
+            service, on servers in the EU: when a page opens, when a run starts and ends (score, bike, how far you
+            got, crashes), which bike you pick, and when you join or start a multiplayer race. Each event also
+            says whether you play in a browser, on iOS or on Android, and PostHog derives a rough location
+            (country) from the connection.
+          </p>
+          <p style={text.body}>
+            These events don&apos;t include your nickname. The game sets no cookies and stores no analytics ID on
+            your device, so we can&apos;t recognise you between visits or link the events to you.
           </p>
 
           <ScreenTitle level="section" as="h2">Hosting providers</ScreenTitle>

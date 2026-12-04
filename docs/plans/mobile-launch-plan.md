@@ -103,7 +103,7 @@ Fix these before cutting any App Store or Play Store release build.
 * **Goal:** Turn cross-platform web + mobile multiplayer into an effortless friend-to-friend growth loop.
 * **Plan:**
   1. Read `?room=XXXX` in `app/multiplayer/page.tsx` and pre-fill / auto-open the join flow in `MultiplayerLobby.tsx`.
-  2. Add a **"Share Invite Link"** button in the room lobby using `@capacitor/share` (falling back to `navigator.share` / clipboard copy on web) that shares `https://edyonbike.com/multiplayer?room=<CODE>`.
+  2. Add a **"Share Invite Link"** button in the room lobby using `@capacitor/share` (falling back to `navigator.share` / clipboard copy on web) that shares `https://play.edyonbike.com/multiplayer?room=<CODE>`.
   3. Because the web app runs in mobile Safari/Chrome, friends can tap the link and race in seconds without installing anything first. Optionally add a subtle non-intrusive store link on the web post-race screen.
 
 ### 11 · Shareable Run Card on Game Over

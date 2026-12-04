@@ -17,7 +17,9 @@
     "audio:voice": "scripts/with_keys.sh python3 scripts/audio/generate_voice.py",
     "cap:assets": "npx @capacitor/assets generate --ios --android --iconBackgroundColor '#18181b' --splashBackgroundColor '#18181b' && node scripts/icons/android-adaptive.mjs",
     "test": "vitest run",
-    "icons:render": "node scripts/icons/prepare-original.mjs"
+    "icons:render": "node scripts/icons/prepare-original.mjs",
+    "store:graphics": "node scripts/store/render-graphics.mjs",
+    "store:check": "node scripts/store/check-listing.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.3",

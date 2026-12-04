@@ -203,8 +203,17 @@ already has no ads, no tracking and a privacy policy).
 
 ## Screenshot shot list
 
-Same eight shots for every set, in this order. Take them on device or in the Simulator / emulator at the
-sizes above. Captions are optional overlays; keep them to the short line given.
+Captured, eight per set, in upload order:
+
+| Set | Folder | Size |
+|---|---|---|
+| App Store iPhone 6.9" | [`screenshots/ios-iphone-6.9/`](screenshots/ios-iphone-6.9/) | 2868 × 1320 |
+| App Store iPad 13" | [`screenshots/ios-ipad-13/`](screenshots/ios-ipad-13/) | 2752 × 2064 |
+| Play phone | [`screenshots/play-phone/`](screenshots/play-phone/) | 1920 × 1080 |
+
+They're JPEGs with no alpha, captured from the dev build with `npm run store:screenshots` (see the script
+header for what must be running). Re-run it after visible UI changes. Captions are optional overlays; keep
+them to the short line given.
 
 | # | Moment | Caption |
 |---|---|---|
@@ -230,6 +239,7 @@ ramp → combo → grind → biome change → funny crash → ambulance.
    parental gate before any link out of the app (the in-app credits link to Uppbeat and the privacy page).
    Recommendation for 1.0: don't opt into the Kids Category; on Play, choose the target age groups honestly,
    and if they include under-13s, accept the Families policy declarations.
-3. **Screenshots and preview video** are still to be captured (needs the device QA build).
+3. **Preview video** is still to be recorded (optional). Before uploading, check the screenshots still match
+   the build you submit.
 4. **Cross-play for review.** The review notes say a browser at edyonbike.com can join an app room. Check
    that before submitting: the web build and the native build must point at the same multiplayer host.

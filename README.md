@@ -35,6 +35,7 @@ Open [http://localhost:3000](http://localhost:3000) and press **Space** to start
 | `npm run cap:assets` | Generates iOS and Android icon/splash assets from `assets/` |
 | `npm run icons:render` | Regenerates full-bleed source PNGs from the original icon |
 | `npm run store:graphics` | Renders the share image (`public/og-image.png`) and Play feature graphic from `scripts/store/banner.html` |
+| `npm run store:screenshots` | Captures the App Store and Play screenshots into `docs/store/screenshots/` (needs `npm run dev` and the local Worker running) |
 | `npm run store:check` | Checks the store copy in [docs/store/listing.md](docs/store/listing.md) against each field's character limit |
 | `npm run voice:manifest` | Regenerates the voice-clip manifest |
 | `npm run audio:check` | Validates music and voice prompts/manifests without calling ElevenLabs |

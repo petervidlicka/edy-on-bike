@@ -1,0 +1,62 @@
+<!doctype html>
+<!--
+  Landscape banner template for store and social graphics (Play feature graphic, Open Graph
+  image). render-graphics.mjs opens it in headless Chrome at the target size and screenshots it.
+  The icon artwork sits on the right and fades into a flat sky of the same colour, so the banner
+  reads as one illustration at any aspect ratio. Sizes scale from the viewport height.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Nunito:wght@700;800&display=block">
+<style>
+  :root {
+    /* Flat sky colour of assets/icon-background.png, so the artwork's edges disappear. */
+    --sky: rgb(212, 222, 231);
+    --navy: #27435E;
+    --red: #E5383B;
+  }
+  html, body { margin: 0; width: 100vw; height: 100vh; overflow: hidden; background: var(--sky); }
+  .banner {
+    position: relative; width: 100%; height: 100%;
+    background: linear-gradient(180deg, #c9d6e2 0%, var(--sky) 60%);
+  }
+  .art {
+    position: absolute; top: 50%; right: 2vw; height: 112vh; aspect-ratio: 1;
+    transform: translateY(-50%);
+    background: url("../../assets/icon-only.png") center / contain no-repeat;
+    /* Fade every edge so the square artwork melts into the banner sky. */
+    -webkit-mask-image: radial-gradient(closest-side, #000 72%, transparent 100%);
+            mask-image: radial-gradient(closest-side, #000 72%, transparent 100%);
+  }
+  .copy {
+    position: absolute; left: 7vh; top: 50%; transform: translateY(-50%);
+    width: 52%; display: flex; flex-direction: column; gap: 3.2vh;
+  }
+  h1 {
+    margin: 0; font-family: Fredoka, sans-serif; font-weight: 700; color: var(--navy);
+    font-size: 21vh; line-height: 0.95; letter-spacing: -0.01em;
+  }
+  h1 span { color: var(--red); }
+  p {
+    margin: 0; font-family: Nunito, sans-serif; font-weight: 800; color: var(--navy);
+    font-size: 6.2vh; line-height: 1.25; opacity: 0.85;
+  }
+  .chips { display: flex; gap: 1.6vh; flex-wrap: wrap; margin-top: 1vh; }
+  .chip {
+    font-family: Nunito, sans-serif; font-weight: 800; font-size: 4.2vh; color: var(--navy);
+    background: rgba(255, 255, 255, 0.72); border-radius: 999px; padding: 1.1vh 2.6vh;
+  }
+</style>
+</head>
+<body>
+  <div class="banner">
+    <div class="art" role="img" aria-label="Edy pulling a wheelie on a red BMX"></div>
+    <div class="copy">
+      <h1>Edy on <span>Bike</span></h1>
+      <p>Jump, flip &amp; grind across 4&nbsp;worlds</p>
+      <div class="chips"><span class="chip">Solo</span><span class="chip">Multiplayer races</span><span class="chip">No ads</span></div>
+    </div>
+  </div>
+</body>
+</html>

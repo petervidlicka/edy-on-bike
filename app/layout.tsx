@@ -39,13 +39,14 @@ export const metadata: Metadata = {
     url: "/",
     siteName: "Edy on Bike",
     type: "website",
-    images: [{ url: "/icon-512x512.png", width: 512, height: 512, alt: "Edy on Bike" }],
+    // Rendered by `npm run store:graphics` from scripts/store/banner.html.
+    images: [{ url: "/og-image.png", width: 1200, height: 630, alt: "Edy pulling a wheelie on a red BMX next to the Edy on Bike title" }],
   },
   twitter: {
-    card: "summary",
+    card: "summary_large_image",
     title: "Edy on Bike",
     description: "Jump, grind & chain BMX tricks across 4 worlds — solo or head-to-head multiplayer.",
-    images: ["/icon-512x512.png"],
+    images: ["/og-image.png"],
   },
   appleWebApp: {
     capable: true,

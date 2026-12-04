@@ -121,5 +121,6 @@ Please report vulnerabilities privately, see [SECURITY.md](SECURITY.md).
 
 ## License
 
-© 2026 Peter Vidlička. All rights reserved. The code is public to read, but no license to reuse
-it has been granted yet.
+The source code is [MIT licensed](LICENSE). The music, voice clips, artwork and the Edy on Bike
+name, logo and character are not: they are © 2026 Peter Vidlička or their credited owners, all
+rights reserved. [LICENSE-ASSETS.md](LICENSE-ASSETS.md) lists exactly which files that covers.

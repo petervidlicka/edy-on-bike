@@ -4,7 +4,7 @@ Multiplayer runs on a small **Cloudflare Worker** in `party/` ([PartyServer](htt
 
 ## Prerequisites
 
-- Node.js 18+
+- Node.js 20.9+ (22 recommended, see `.nvmrc`)
 - npm
 - For deploying only: a (free) Cloudflare account
 

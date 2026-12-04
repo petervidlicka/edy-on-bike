@@ -121,7 +121,7 @@ Fix these before cutting any App Store or Play Store release build.
 
 ### 14 · Store Submission, Haptics Polish, Preview Media & Launch Checklist
 * Complete Stages 4 & 5 in [PLAN.md](../../PLAN.md):
-  * Replace the placeholder contact line in `app/privacy/page.tsx` (`/privacy` route shipped in #107) before release.
+  * Done: the contact line in `app/privacy/page.tsx` is filled in, and the public policy is at `https://edyonbike.com/privacy` (website repo).
   * Set `NEXT_PUBLIC_MULTIPLAYER_HOST` in `.env.capacitor` before running `npm run build:mobile` so multiplayer is enabled in store builds, and deploy `party/` with the new bike IDs (#119).
   * **Haptics in v1.0:** Haptics (`@capacitor/haptics` + `navigator.vibrate` in `lib/haptics.ts`, `hooks/useHapticFeedback.ts`, `hooks/useMissions.ts`) are wired for clean/big/sketchy landings, big air launches, crashes, revives, new personal bests, bike unlocks, and mission completions, with a persisted toggle in HUD/Pause. Verify Taptic Engine & Android vibration feel on real devices before cutting the release.
   * Set up iOS signing & Android release keystore, check Privacy Manifest on archive/upload, and verify Android SDK 36 edge-to-edge / status bar behavior (`ITSAppUsesNonExemptEncryption = false` is already set in `Info.plist`).

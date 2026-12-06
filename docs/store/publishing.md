@@ -24,7 +24,7 @@ Wrap the existing Next.js web game in Capacitor to publish on iOS App Store and 
 ## Stage 2: Capacitor Setup — DONE
 
 - [x] Installed `@capacitor/core`, `@capacitor/cli`, `@capacitor/ios`, `@capacitor/android`
-- [x] Installed plugins: `@capacitor/splash-screen`, `@capacitor/status-bar`, `@capacitor/haptics`, `@capacitor/share`, `@capacitor/filesystem`
+- [x] Installed plugins: `@capacitor/splash-screen`, `@capacitor/haptics`, `@capacitor/share`, `@capacitor/filesystem`
 - [x] Initialized Capacitor (`capacitor.config.ts`)
 - [x] Added iOS and Android native projects
 - [x] Configured splash screen (auto-hide, dark background) and status bar (dark overlay)

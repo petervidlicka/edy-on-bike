@@ -21,6 +21,11 @@ The PR number after each item says where the detail is.
 
 ## 2. iPhone, in the app and in Safari
 
+### Native shell (app only)
+- [ ] No status bar or home indicator; a swipe up from the bottom mid-run needs a second swipe to leave the app
+- [ ] Opening Control Center mid-run opens the pause menu
+- [ ] iPad: the app fills the screen in both landscape directions and offers no Split View or Slide Over
+
 ### Picture and performance
 - [ ] Everything is sharp at 3×: rider, obstacles, text, bike picker thumbnails (#96)
 - [ ] Frame rate holds in Tokyo at night with rain, the busiest scene (#96)
@@ -80,10 +85,12 @@ Repeat section 2. These are the points most likely to differ:
 - [ ] Sound checks from section 2 in the Android WebView (#101)
 - [ ] Haptics checks from section 2 in the app and in Chrome, plus toggle persistence
 - [ ] Sharpness and frame rate on a high-density screen (#96)
-- [ ] Landscape status and navigation bars on Android 15/16 (edge-to-edge under `targetSdkVersion = 36`)
+- [ ] Status and navigation bars stay hidden; an edge swipe shows them briefly and they hide again, also after the notification shade and an app switch
+- [ ] Both landscape directions work (`userLandscape`), including on a tablet
+- [ ] Pulling the notification shade mid-run opens the pause menu
 - [ ] Swipe feel (#112)
 - [ ] Run card image share and invite share (#116, #118, #108)
-- [ ] System back button on the privacy page closes the app. Known; decide if it must be fixed for 1.0 (#114)
+- [ ] System Back on the privacy page returns to the game; Back mid-run puts the app in the background, and coming back shows the pause menu
 
 ## 4. Mobile browser only
 
@@ -112,5 +119,4 @@ Repeat section 2. These are the points most likely to differ:
 - Is a limiter on the sound output needed (#110)?
 - High-jump line: chance (80 %) and height threshold (#104).
 - Dust puff strength, new sound levels, swipe thresholds.
-- Android back button on the privacy page (#114).
 - Protocol version bump at launch so old and new layouts are not matched together (#100).

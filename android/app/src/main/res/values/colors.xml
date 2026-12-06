@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Same dark as the splash screen. Fills any strip the web view doesn't cover, such as the
+         camera-cutout padding Capacitor adds when the system WebView is too old for edge-to-edge. -->
+    <color name="window_background">#18181b</color>
+</resources>

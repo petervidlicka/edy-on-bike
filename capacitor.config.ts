@@ -11,9 +11,10 @@ const config: CapacitorConfig = {
       backgroundColor: "#18181b",
       showSpinner: false,
     },
-    StatusBar: {
-      style: "DARK",
-      overlaysWebView: true,
+    // Full-screen game: hides the status bar, and on iOS the home indicator. Android's
+    // immersive swipe behaviour is set in MainActivity, which re-hides the bars on focus.
+    SystemBars: {
+      hidden: true,
     },
   },
 };

@@ -47,3 +47,13 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
 }
+
+/// The game's root view controller (set in Main.storyboard). Defers the bottom-edge system
+/// gesture, so a swipe near the bottom during a run needs a second swipe to leave the app
+/// instead of dropping the player out mid-trick. Kept in this file so the Xcode project
+/// needs no new file reference.
+class GameViewController: CAPBridgeViewController {
+    override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge {
+        return .bottom
+    }
+}

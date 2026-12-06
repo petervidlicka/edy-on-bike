@@ -16,6 +16,7 @@ import {
 import { useGamepadConnected, useGamepadPress } from "@/hooks/useGamepad";
 import { useCanVibrate } from "@/hooks/useHapticFeedback";
 import { isTyping } from "@/lib/dom";
+import { isTouchDevice } from "@/lib/platform";
 import { CountdownOverlay } from "./CountdownOverlay";
 import { GlassPanel } from "./ui/GlassPanel";
 import { ScreenTitle } from "./ui/ScreenTitle";
@@ -88,15 +89,23 @@ export function PauseMenu({
   }, [countdown, engineRef]);
 
   // Leaving the tab mid-countdown backs out to the menu; otherwise the timer would finish in
-  // the background and the player would come back straight into the run.
+  // the background and the player would come back straight into the run. On touch devices a
+  // lost focus (notification shade, Control Center) counts too, as in usePauseOnHidden.
   const counting = countdown !== null;
   useEffect(() => {
     if (!counting) return;
     const onVisibility = () => {
       if (document.hidden) setCountdown(null);
     };
+    const onBlur = () => {
+      if (isTouchDevice()) setCountdown(null);
+    };
     document.addEventListener("visibilitychange", onVisibility);
-    return () => document.removeEventListener("visibilitychange", onVisibility);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("blur", onBlur);
+    };
   }, [counting]);
 
   const startResume = useCallback(() => {

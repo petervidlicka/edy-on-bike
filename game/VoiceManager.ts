@@ -37,6 +37,11 @@ export interface SayOptions {
 
 /** Minimum time between two lines starting, unless the new one outranks the last. */
 const GLOBAL_COOLDOWN_MS = 1800;
+/**
+ * Minimum time between two chatter lines (trick, grind, big-air reactions) starting, whatever
+ * their priority, so a long combo gets a shout now and then instead of one per trick.
+ */
+const CHATTER_COOLDOWN_MS = 6000;
 /** Music level while Edy speaks, how fast it drops, and how long it takes to come back. */
 const DUCK_LEVEL = 0.5;
 const DUCK_IN_MS = 80;
@@ -79,6 +84,7 @@ export class VoiceManager {
   private playing: Playing | null = null;
   private lastStartMs = -Infinity;
   private lastPriority = 0;
+  private lastChatterStartMs = -Infinity;
 
   /**
    * @param host - Shared audio context, mute state and music ducking.
@@ -152,9 +158,11 @@ export class VoiceManager {
   }
 
   /**
-   * Says a line for `event`, if the rules allow: SFX not muted, a clip is loaded, nothing of equal
-   * or higher priority is playing, the global cooldown has passed (or this line outranks the last
-   * one) and the event's chance roll succeeds. Never repeats the previous clip of the same set.
+   * Says a line for `event`, if the rules allow: SFX not muted, a clip is loaded, nothing is
+   * playing (only an `interrupts` event, the crash, may cut off a lower-priority line), the global
+   * cooldown has passed (or this line outranks the last one), the chatter cooldown has passed for
+   * trick reactions, and the event's chance roll succeeds. A non-chatter line that outranks the one
+   * playing is held and said right after it. Never repeats the previous clip of the same set.
    * @param event - What happened.
    * @param options - Optional variant (crash type or biome) for a more specific line.
    * @returns True when a line started playing.
@@ -180,11 +188,14 @@ export class VoiceManager {
     const buffers = this.clips.get(key);
     if (!buffers) return false;
 
-    const { chance, priority } = VOICE_EVENTS[event];
+    const { chance, priority, interrupts = false, chatter = false, holdable = true } = VOICE_EVENTS[event];
     const now = performance.now();
+    if (chatter && now - this.lastChatterStartMs < CHATTER_COOLDOWN_MS) return false;
     if (this.playing) {
-      if (priority <= this.playing.priority) {
-        if (wait && VOICE_EVENTS[event].holdable !== false) this.hold(event, variant);
+      const outranks = priority > this.playing.priority;
+      if (!(interrupts && outranks)) {
+        // Let Edy finish; a line that matters more than chatter goes on right after him
+        if (holdable && (wait || (outranks && !chatter))) this.hold(event, variant);
         return false;
       }
     } else if (!ignoreCooldown && now - this.lastStartMs < GLOBAL_COOLDOWN_MS && priority <= this.lastPriority) {
@@ -203,6 +214,7 @@ export class VoiceManager {
     this.play(buffers[index], priority);
     this.lastStartMs = now;
     this.lastPriority = priority;
+    if (chatter) this.lastChatterStartMs = now;
     return true;
   }
 

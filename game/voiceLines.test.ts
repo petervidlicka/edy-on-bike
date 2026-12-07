@@ -16,7 +16,7 @@ describe("bigAir voice line", () => {
   });
 
   it("sits between runStart and sketchy in priority", () => {
-    expect(VOICE_EVENTS.bigAir).toMatchObject({ chance: 0.8, priority: 45 });
+    expect(VOICE_EVENTS.bigAir).toMatchObject({ chance: 0.7, priority: 45 });
     expect(VOICE_EVENTS.bigAir.priority).toBeLessThan(VOICE_EVENTS.sketchy.priority);
     expect(VOICE_EVENTS.bigAir.priority).toBeGreaterThan(VOICE_EVENTS.runStart.priority);
   });

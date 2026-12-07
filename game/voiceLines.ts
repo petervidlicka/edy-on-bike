@@ -27,12 +27,23 @@ export type VoiceEvent =
 /**
  * How a voice event behaves.
  * - `chance`: probability (0..1) that the line plays when the moment comes up.
- * - `priority`: a higher priority may cut off a lower one that is still playing, and may speak
- *   during the global cooldown that blocks equal or lower priorities.
+ * - `priority`: a higher priority may speak during the global cooldown that blocks equal or
+ *   lower priorities, and wins over a lower one when both wait for a line still playing.
  */
 export interface VoiceEventConfig {
   chance: number;
   priority: number;
+  /**
+   * Whether this line may cut off a lower-priority line that is still playing. Defaults to false:
+   * Edy finishes what he is saying. Only a crash is worth interrupting him for.
+   */
+  interrupts?: boolean;
+  /**
+   * Trick-reaction "chatter" (tricks, grinds, big air). Chatter lines share a long cooldown that
+   * priority cannot skip, and are dropped rather than queued when Edy is already talking, so a
+   * run full of tricks gets an occasional shout instead of one after every jump.
+   */
+  chatter?: boolean;
   /**
    * Whether the line may be held and said later (while clips load, or when it asked to wait).
    * Defaults to true. Set false for moments that are only true right now, such as being in the air.
@@ -41,24 +52,24 @@ export interface VoiceEventConfig {
 }
 
 /**
- * Tuning table for all voice events. Values follow docs/plans/07-voice-lines.md; lower the
- * chances if playtesting finds Edy too chatty.
+ * Tuning table for all voice events. Started from docs/plans/07-voice-lines.md and toned down
+ * after playtesting found Edy shouting after nearly every jump: trick reactions are now chatter
+ * (shared cooldown, never interrupting) with lower chances. Lower them further if still too chatty.
  */
 export const VOICE_EVENTS: Readonly<Record<VoiceEvent, VoiceEventConfig>> = {
   runStart: { chance: 1, priority: 40 },
-  cleanTrick: { chance: 0.35, priority: 10 },
-  bigTrick: { chance: 1, priority: 70 },
-  sketchy: { chance: 0.7, priority: 50 },
-  crash: { chance: 0.8, priority: 100 },
+  cleanTrick: { chance: 0.25, priority: 10, chatter: true },
+  bigTrick: { chance: 0.6, priority: 70, chatter: true },
+  sketchy: { chance: 0.6, priority: 50, chatter: true },
+  crash: { chance: 0.8, priority: 100, interrupts: true },
   revive: { chance: 1, priority: 60 },
   newBest: { chance: 1, priority: 80 },
   skinUnlocked: { chance: 1, priority: 80 },
   biome: { chance: 1, priority: 60 },
-  // Same priority as cleanTrick on purpose: a grind pays a trick link too, so its landing line
-  // fires first and the cooldown then keeps the grind line from cutting it off.
-  grind: { chance: 0.4, priority: 10 },
-  // Between sketchy (50) and runStart (40): a big-trick or crash line may cut it off, but it must not cut off a sketchy-landing line.
-  bigAir: { chance: 0.8, priority: 45, holdable: false },
+  grind: { chance: 0.3, priority: 10, chatter: true },
+  // Said mid-air, so the landing line that follows is held off by the chatter cooldown and
+  // the "woow" is never cut off on touchdown.
+  bigAir: { chance: 0.7, priority: 45, holdable: false, chatter: true },
 };
 
 /** A voice event plus the detail that picks a more specific clip set (crash variant, biome id). */

@@ -27,7 +27,7 @@
     "store:screenshots": "node scripts/store/capture-screenshots.mjs"
   },
   "dependencies": {
-    "@capacitor/android": "^8.5.3",
+    "@capacitor/android": "^9.1.1",
     "@capacitor/core": "^8.5.3",
     "@capacitor/filesystem": "^8.1.6",
     "@capacitor/haptics": "^8.0.2",

@@ -36,7 +36,7 @@
     "@capacitor/splash-screen": "^8.0.1",
     "@upstash/ratelimit": "^2.2.4",
     "@upstash/redis": "^1.41.1",
-    "next": "16.5.0",
+    "next": "16.5.1",
     "posthog-js": "^1.457.10",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
@@ -49,7 +49,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "eslint": "^9.39.5",
-    "eslint-config-next": "16.5.0",
+    "eslint-config-next": "16.5.1",
     "playwright-core": "^1.65.2",
     "sharp": "^0.35.6",
     "tailwindcss": "^4.3.5",
